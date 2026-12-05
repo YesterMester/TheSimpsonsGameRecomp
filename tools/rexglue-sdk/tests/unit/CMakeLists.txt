@@ -12,6 +12,7 @@ add_executable(unit_tests
     codegen/config_test.cpp
     codegen/template_registry_test.cpp
     ppc/import_function_test.cpp
+    ppc/memory_access_test.cpp
     ppc/stack_test.cpp
     system/guest_path_test.cpp
     system/function_dispatcher_test.cpp

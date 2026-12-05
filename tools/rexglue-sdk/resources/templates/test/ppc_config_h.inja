@@ -68,17 +68,17 @@
 
 #define REX_RAW_ADDR(x) (base + (u32)(x) + REX_PHYS_HOST_OFFSET(x))
 
-#define REX_LOAD_U8(x) (*(volatile u8*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
-#define REX_LOAD_U16(x) __builtin_bswap16(*(volatile u16*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
-#define REX_LOAD_U32(x) __builtin_bswap32(*(volatile u32*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
-#define REX_LOAD_U64(x) __builtin_bswap64(*(volatile u64*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)))
+#define REX_LOAD_U8(x) rex::ppc::load_u8(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x))
+#define REX_LOAD_U16(x) rex::ppc::load_u16_be(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x))
+#define REX_LOAD_U32(x) rex::ppc::load_u32_be(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x))
+#define REX_LOAD_U64(x) rex::ppc::load_u64_be(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x))
 #define REX_LOAD_STRING(x, len) \
   std::string_view(reinterpret_cast<const char*>(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)), (len))
 
-#define REX_STORE_U8(x, y)  (*(volatile u8*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = (y))
-#define REX_STORE_U16(x, y) (*(volatile u16*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap16(y))
-#define REX_STORE_U32(x, y) (*(volatile u32*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap32(y))
-#define REX_STORE_U64(x, y) (*(volatile u64*)(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x)) = __builtin_bswap64(y))
+#define REX_STORE_U8(x, y) rex::ppc::store_u8(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x), (u8)(y))
+#define REX_STORE_U16(x, y) rex::ppc::store_u16_be(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x), (u16)(y))
+#define REX_STORE_U32(x, y) rex::ppc::store_u32_be(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x), (u32)(y))
+#define REX_STORE_U64(x, y) rex::ppc::store_u64_be(base + (u32)(x) + REX_PHYS_HOST_OFFSET(x), (u64)(y))
 
 #define REX_MEMORY_SIZE 0x100000000ull
 

@@ -19,6 +19,7 @@
 
 #include <simde/x86/avx.h>
 #include <simde/x86/avx2.h>
+#include <simde/x86/fma.h>
 #include <simde/x86/sse.h>
 #include <simde/x86/sse4.1.h>
 
@@ -115,6 +116,59 @@ inline uint8_t VectorShiftTableR[] = {
 //=============================================================================
 // SIMD Helper Functions
 //=============================================================================
+
+// Vector fused multiply-add (AltiVec vmaddfp): vD = round_f32(a * b + c)
+// Uses single-rounding FMA hardware on x86-64-v3 / ARM64 and std::fmaf
+// fallback on non-FMA targets (e.g. x86-64-v2) so rounding never doubles.
+[[gnu::always_inline]] inline simde__m128 simde_mm_vmaddfp(simde__m128 a, simde__m128 b,
+                                                           simde__m128 c) {
+#if defined(SIMDE_X86_FMA_NATIVE)
+  return _mm_fmadd_ps(a, b, c);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+  alignas(16) float af[4], bf[4], cf[4], rf[4];
+  simde_mm_store_ps(af, a);
+  simde_mm_store_ps(bf, b);
+  simde_mm_store_ps(cf, c);
+  vst1q_f32(rf, vfmaq_f32(vld1q_f32(cf), vld1q_f32(af), vld1q_f32(bf)));
+  return simde_mm_load_ps(rf);
+#else
+  alignas(16) float af[4], bf[4], cf[4], rf[4];
+  simde_mm_store_ps(af, a);
+  simde_mm_store_ps(bf, b);
+  simde_mm_store_ps(cf, c);
+  for (int i = 0; i < 4; ++i) {
+    rf[i] = std::fmaf(af[i], bf[i], cf[i]);
+  }
+  return simde_mm_load_ps(rf);
+#endif
+}
+
+// Vector negative fused multiply-subtract (AltiVec vnmsubfp):
+// vD = -(round_f32(a * b - c)) with single rounding and sign-bit negation.
+[[gnu::always_inline]] inline simde__m128 simde_mm_vnmsubfp(simde__m128 a, simde__m128 b,
+                                                            simde__m128 c) {
+  const simde__m128 sign_mask = simde_mm_castsi128_ps(simde_mm_set1_epi32(int(0x80000000)));
+#if defined(SIMDE_X86_FMA_NATIVE)
+  return simde_mm_xor_ps(_mm_fmsub_ps(a, b, c), sign_mask);
+#elif defined(__aarch64__) || defined(_M_ARM64)
+  alignas(16) float af[4], bf[4], cf[4], rf[4];
+  simde_mm_store_ps(af, a);
+  simde_mm_store_ps(bf, b);
+  simde_mm_store_ps(cf, c);
+  float32x4_t prod_sub = vfmaq_f32(vnegq_f32(vld1q_f32(cf)), vld1q_f32(af), vld1q_f32(bf));
+  vst1q_f32(rf, prod_sub);
+  return simde_mm_xor_ps(simde_mm_load_ps(rf), sign_mask);
+#else
+  alignas(16) float af[4], bf[4], cf[4], rf[4];
+  simde_mm_store_ps(af, a);
+  simde_mm_store_ps(bf, b);
+  simde_mm_store_ps(cf, c);
+  for (int i = 0; i < 4; ++i) {
+    rf[i] = std::fmaf(af[i], bf[i], -cf[i]);
+  }
+  return simde_mm_xor_ps(simde_mm_load_ps(rf), sign_mask);
+#endif
+}
 
 // Unsigned 32-bit saturating add
 inline simde__m128i simde_mm_adds_epu32(simde__m128i a, simde__m128i b) {

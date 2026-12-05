@@ -137,6 +137,7 @@ endif()
 add_compile_options(
     -fno-strict-aliasing
     -ffp-model=strict
+    -ffp-contract=off
     $<$<CONFIG:DEBUG>:-g>
     $<$<CONFIG:DEBUG>:-O0>
     $<$<CONFIG:RELEASE>:-O3>
@@ -271,6 +272,10 @@ if(NOT ANDROID)
     add_subdirectory(src/rexglue)
 endif()
 
+# Expose target helpers before tests so ppc_tests uses the exact same
+# recompilation flags helper as game targets.
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/rexglue_helpers.cmake)
+
 # Add tests subdirectory if tests are enabled
 if(REXGLUE_BUILD_TESTS)
     enable_testing()
@@ -301,5 +306,4 @@ else()
     # This sets REXGLUE_SHARE_DIR and makes rexglue_configure_target() available.
     set(REXGLUE_SHARE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/ui" PARENT_SCOPE)
     set(REXGLUE_SHARE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/ui")
-    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/rexglue_helpers.cmake)
 endif()

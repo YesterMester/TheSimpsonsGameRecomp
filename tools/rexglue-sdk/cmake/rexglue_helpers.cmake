@@ -8,6 +8,26 @@
 #==========================================================
 
 #==========================================================
+# rexglue_apply_recomp_compile_flags(<target>) - Recompiled code correctness flags
+#
+# Applied to host apps, guest DLL modules, and PPC instruction test suites so
+# all recompiled PowerPC code compiles with strict floating-point semantics,
+# explicit FMA control, and no strict-aliasing UB.
+#==========================================================
+function(rexglue_apply_recomp_compile_flags target_name)
+    target_compile_options(${target_name} PRIVATE
+        -fno-strict-aliasing
+        -ffp-model=strict
+        -ffp-contract=off
+    )
+    if(NOT MSVC)
+        if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+            target_compile_options(${target_name} PRIVATE -msse4.1)
+        endif()
+    endif()
+endfunction()
+
+#==========================================================
 # rexglue_apply_target_settings(<target>) - Common flags
 #
 # Applied to both host apps and guest DLL modules. Compile/link flags only;
@@ -35,11 +55,7 @@ function(rexglue_apply_target_settings target_name)
         endif()
     endif()
 
-    if(NOT MSVC)
-        if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
-            target_compile_options(${target_name} PRIVATE -msse4.1)
-        endif()
-    endif()
+    rexglue_apply_recomp_compile_flags(${target_name})
 
     # Opt-in ThinLTO for the guest-code-heavy targets (see the
     # REXGLUE_ENABLE_LTO option in the SDK's own CMakeLists.txt for the

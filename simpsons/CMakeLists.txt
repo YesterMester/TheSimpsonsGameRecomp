@@ -7,6 +7,7 @@ project(simpsons LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 include(generated/rexglue.cmake)
 
@@ -178,6 +179,16 @@ endif()
 # x86-64-v2 build for older CPUs (release.yml sets SIMPSONS_X86_MARCH).
 set(SIMPSONS_X86_MARCH "x86-64-v3" CACHE STRING
     "x86-64 microarchitecture level to compile the game for (x86-64-v3 or x86-64-v2)")
+# Strict aliasing / FP / contraction flags are also applied via
+# rexglue_apply_target_settings(simpsons), but keep them explicit on the
+# target so packaged/out-of-tree SDK builds never silently drop them.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(simpsons PRIVATE
+        -fno-strict-aliasing
+        -ffp-model=strict
+        -ffp-contract=off
+    )
+endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"
    AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     target_compile_options(simpsons PRIVATE

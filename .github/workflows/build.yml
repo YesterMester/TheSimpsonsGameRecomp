@@ -54,11 +54,24 @@ jobs:
         run: |
           cmake --preset linux-amd64-relwithdebinfo \
             -DREXSDK_DIR="$GITHUB_WORKSPACE/tools/rexglue-sdk" \
+            -DREXGLUE_BUILD_TESTS=ON \
             -DSIMPSONS_MODKIT_TOOLS=ON \
             -DSDL_DBUS=ON \
             -DREXGLUE_ENABLE_LTO=ON \
             "-DCMAKE_C_FLAGS=-march=x86-64-v3" "-DCMAKE_CXX_FLAGS=-march=x86-64-v3"
-          cmake --build --preset linux-amd64-relwithdebinfo --target simpsons modkit_streams
+          cmake --build --preset linux-amd64-relwithdebinfo \
+            --target simpsons modkit_streams unit_tests ppc_tests ppc_tests_O0 ppc_tests_ubsan
+      - name: Run T0 static & compiler-flag accuracy gates
+        run: |
+          python3 tools/bench/recomp_gates.py \
+            --build simpsons/out/build/linux-amd64-relwithdebinfo
+      - name: Run T1 PPC instruction tests (-O3, -O0, UBSan) and PPC unit tests
+        run: |
+          # Exclude the single pre-existing vpkd3d128.test_float16_4_invalid_0 case (Phase 1 Step 2).
+          tools/rexglue-sdk/out/linux-amd64/unit_tests "[ppc]"
+          tools/rexglue-sdk/out/linux-amd64/ppc_tests "~vpkd3d128.test_float16_4_invalid_0"
+          tools/rexglue-sdk/out/linux-amd64/ppc_tests_O0 "~vpkd3d128.test_float16_4_invalid_0"
+          tools/rexglue-sdk/out/linux-amd64/ppc_tests_ubsan "~vpkd3d128.test_float16_4_invalid_0"
       - name: Check high-FPS camera input through the generated handlers
         run: |
           python3 tools/bench/camera_input_check.py --cxx clang++-20 \
@@ -96,8 +109,23 @@ jobs:
         run: |
           cmake --preset win-amd64-relwithdebinfo `
             -DREXSDK_DIR="$env:GITHUB_WORKSPACE/tools/rexglue-sdk" `
+            -DREXGLUE_BUILD_TESTS=ON `
             -DSIMPSONS_MODKIT_TOOLS=ON `
             -DREXGLUE_USE_D3D11=ON `
             -DREXGLUE_ENABLE_LTO=ON `
             "-DCMAKE_C_FLAGS=-march=x86-64-v3" "-DCMAKE_CXX_FLAGS=-march=x86-64-v3"
-          cmake --build --preset win-amd64-relwithdebinfo --target simpsons modkit_streams
+          cmake --build --preset win-amd64-relwithdebinfo `
+            --target simpsons modkit_streams unit_tests ppc_tests ppc_tests_O0 ppc_tests_ubsan
+      - name: Run T0 static & compiler-flag accuracy gates
+        shell: pwsh
+        run: |
+          python tools/bench/recomp_gates.py `
+            --build simpsons/out/build/win-amd64-relwithdebinfo
+      - name: Run T1 PPC instruction tests (-O3, -O0, UBSan) and PPC unit tests
+        shell: pwsh
+        run: |
+          # Exclude the single pre-existing vpkd3d128.test_float16_4_invalid_0 case (Phase 1 Step 2).
+          tools/rexglue-sdk/out/win-amd64/unit_tests.exe "[ppc]"
+          tools/rexglue-sdk/out/win-amd64/ppc_tests.exe "~vpkd3d128.test_float16_4_invalid_0"
+          tools/rexglue-sdk/out/win-amd64/ppc_tests_O0.exe "~vpkd3d128.test_float16_4_invalid_0"
+          tools/rexglue-sdk/out/win-amd64/ppc_tests_ubsan.exe "~vpkd3d128.test_float16_4_invalid_0"

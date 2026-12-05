@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "542aec52",
+  "baseline_version": "v0.0.7.1",
+  "ratchets": {
+    "rex_fatal_live": 3854,
+    "hand_patch_occurrences": 284,
+    "compat_win_files": 2,
+    "hardcoded_author_paths": 7,
+    "init_cpp_missing_from_toml": 5488,
+    "toml_missing_from_init_cpp": 3
+  },
+  "xex_identity": {
+    "title_id": "45410809",
+    "region": "USA",
+    "size_bytes": 14200832,
+    "sha256": "71d99dad06be1b512fc3058123b84fdad71339205a7e9249058ac5e34a82a231",
+    "image_base": "0x82000000",
+    "image_size": "0x00EC0000",
+    "code_base": "0x82230000",
+    "code_size": "0x00A93CE4"
+  }
+}

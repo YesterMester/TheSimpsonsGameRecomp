@@ -103,6 +103,12 @@ function(rexglue_configure_target target_name)
             INSTALL_RPATH "$ORIGIN"
             BUILD_WITH_INSTALL_RPATH ON
         )
+    elseif(APPLE)
+        set_target_properties(${target_name} PROPERTIES
+            INSTALL_RPATH "@executable_path;@loader_path"
+            BUILD_WITH_INSTALL_RPATH ON
+        )
+        target_link_libraries(${target_name} PRIVATE SDL3::SDL3)
     endif()
 
     rexglue_apply_target_settings(${target_name})
@@ -164,6 +170,11 @@ function(rexglue_configure_module_target target_name)
     if(UNIX AND NOT APPLE)
         set_target_properties(${target_name} PROPERTIES
             INSTALL_RPATH "$ORIGIN"
+            BUILD_WITH_INSTALL_RPATH ON
+        )
+    elseif(APPLE)
+        set_target_properties(${target_name} PROPERTIES
+            INSTALL_RPATH "@executable_path;@loader_path"
             BUILD_WITH_INSTALL_RPATH ON
         )
     endif()

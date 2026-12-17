@@ -73,6 +73,11 @@ bool SDLAudioDriver::Initialize() {
 
   // Set audio category for proper OS audio handling
   SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
+#if REX_PLATFORM_MAC
+  // Request 256-sample CoreAudio callbacks to match Xbox 360's 5.33ms audio frames
+  // and avoid extra CoreAudio buffering latency.
+  SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "256");
+#endif
 
 #if REX_PLATFORM_GNU_LINUX
   // HAND PATCH: SDL's default audio driver auto-probe can land on "jack"
@@ -113,12 +118,10 @@ bool SDLAudioDriver::Initialize() {
   desired_spec.freq = frame_frequency_;
   desired_spec.format = SDL_AUDIO_F32LE;
   desired_spec.channels = frame_channels_;
-#if REX_PLATFORM_ANDROID
-  // AAudio may accept a six-channel stream on a phone with stereo speakers.
-  // Its reported format is that stream's format, not a count of physical
-  // speakers. Fold the game's centre/dialogue channel into stereo here instead
-  // of depending on the phone's surround routing. SDL still handles mono and
-  // Bluetooth devices from this stereo source.
+#if REX_PLATFORM_ANDROID || REX_PLATFORM_MAC
+  // Fold the 5.1 mix (including centre/dialogue channel) directly into stereo
+  // on Android and macOS to avoid surround routing delays or muffled dialogue
+  // on stereo laptop speakers and headphones.
   desired_spec.channels = 2;
 #endif
   sdl_device_channels_ = desired_spec.channels;

@@ -292,7 +292,7 @@ OSA
 
   EXTRACT_LOG="$APP_SUPPORT_DIR/extract-xiso.log"
   mkdir -p "$TARGET_DATA_DIR"
-  if ! "$MACOS_DIR/extract-xiso" -x "$ISO_PATH" -d "$TARGET_DATA_DIR" >"$EXTRACT_LOG" 2>&1; then
+  if ! "$MACOS_DIR/extract-xiso" -d "$TARGET_DATA_DIR" -s -x "$ISO_PATH" >"$EXTRACT_LOG" 2>&1; then
     osascript -e 'display alert "ISO Extraction Failed" message "Could not extract the selected ISO. Please make sure it is a valid Xbox 360 copy of The Simpsons Game." as critical' >/dev/null 2>&1 || true
     exit 1
   fi

@@ -43,6 +43,9 @@
 REXCVAR_DEFINE_BOOL(in_game_settings, true, "Game", "Recomp settings and player assignment in Options")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+REXCVAR_DEFINE_STRING(visual_style, "cartoon", "GPU",
+                      "Visual style preset: cartoon (Simpsons TV show cel-shaded look) or original");
+
 REX_EXTERN(__imp__sub_823A4890);
 REX_EXTERN(sub_823A4890);
 REX_EXTERN(__imp__sub_823A4850);
@@ -486,6 +489,23 @@ class GameMenu final : public rex::ui::WindowInputListener {
       changed_["draw_resolution_scale_x"] = pending_save_["draw_resolution_scale_x"] = value;
       changed_["draw_resolution_scale_y"] = pending_save_["draw_resolution_scale_y"] = value;
     }
+    if (name == "visual_style") {
+      const bool cartoon = (value == "cartoon");
+      const std::pair<const char*, const char*> preset[] = {
+          {"ink_outlines", "original"},
+          {"ink_outline_strength", "1.00"},
+          {"eye_shading", cartoon ? "clean" : "original"},
+          {"color_saturation", cartoon ? "1.28" : "1.00"},
+          {"color_vibrance", cartoon ? "0.30" : "0.00"},
+          {"color_contrast", cartoon ? "1.08" : "1.00"},
+          {"color_brightness", cartoon ? "0.020" : "0.000"},
+          {"character_tessellation", cartoon ? "medium" : "off"},
+      };
+      for (const auto& [k, v] : preset) {
+        rex::cvar::SetFlagByName(k, v);
+        changed_[k] = pending_save_[k] = v;
+      }
+    }
     if (name == "vsync") {
       // Match the launcher's fallback policy on the next swapchain creation.
       const std::string allow_tearing = value == "true" ? "false" : "true";
@@ -683,6 +703,11 @@ class GameMenu final : public rex::ui::WindowInputListener {
                Apply::kRestart);
         Select("Render resolution", "resolution_scale",
                "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
+        Select("Aspect ratio", "present_aspect_ratio",
+               "auto|Auto (Monitor);fill|Fit to Screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
+               Apply::kPresenter);
+        Select("Visual style", "visual_style",
+               "cartoon|Simpsons Cartoon;original|Original", Apply::kRestart);
         Link("Graphics", Page::kGraphics);
         Link("Display", Page::kDisplay);
         Link("Sound", Page::kAudio);
@@ -704,6 +729,8 @@ class GameMenu final : public rex::ui::WindowInputListener {
 #endif
         Select("Render resolution", "resolution_scale",
                "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
+        Select("Visual style", "visual_style",
+               "cartoon|Simpsons Cartoon;original|Original", Apply::kRestart);
         Toggle("GPU API calls", "native_gpu_calls", Apply::kRestart);
         Select("Texture filtering", "anisotropic_override",
                "-1|Original;0|Off;2|2x;3|4x;4|8x;5|16x", Apply::kGpu);
@@ -721,6 +748,9 @@ class GameMenu final : public rex::ui::WindowInputListener {
       case Page::kDisplay:
 #if !REX_PLATFORM_ANDROID
         Toggle("Fullscreen", "fullscreen", Apply::kWindow);
+        Select("Aspect ratio", "present_aspect_ratio",
+               "auto|Auto (Monitor);fill|Fit to Screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
+               Apply::kPresenter);
         Select("Resolution", "resolution",
                "|720p (Default);720p|1280x720 (720p);1080p|1920x1080 (1080p);1440p|2560x1440 (1440p);4k|3840x2160 (4K)",
                Apply::kRestart);

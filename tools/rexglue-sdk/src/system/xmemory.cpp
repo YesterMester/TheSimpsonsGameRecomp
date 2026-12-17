@@ -1548,8 +1548,17 @@ bool BaseHeap::Protect(uint32_t address, uint32_t size, uint32_t protect, uint32
       *old_protect = FromPageAccess(old_protect_access);
     }
   } else {
-    REXSYS_WARN("BaseHeap::Protect: ignoring request as not 4k page aligned");
-    return false;
+    // On hosts with larger page size than guest (e.g. 16 KB Apple Silicon vs 4 KB guest),
+    // update guest page-table metadata and only widen host protection to allow access so
+    // adjacent 4 KB guest pages sharing the same host page are never stripped of access.
+    if (old_protect) {
+      *old_protect = page_table_[start_page_number].current_protect;
+    }
+    if (protect & (memory::kMemoryProtectWrite | memory::kMemoryProtectWriteCombine)) {
+      rex::memory::Protect(TranslateRelative(start_page_number << page_size_shift_),
+                           page_count << page_size_shift_, memory::PageAccess::kReadWrite,
+                           nullptr);
+    }
   }
 
   // Perform table change.

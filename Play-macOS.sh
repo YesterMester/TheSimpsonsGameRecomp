@@ -31,4 +31,4 @@ done
 
 export DYLD_LIBRARY_PATH="$SDK_OUT_DIR:/opt/homebrew/lib:/usr/local/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 
-exec "$BUILD_DIR/simpsons" "$GAME_DATA_DIR" "$@"
+exec "$BUILD_DIR/simpsons" --game_data_root="$GAME_DATA_DIR" "$@"

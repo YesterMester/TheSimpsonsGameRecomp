@@ -283,6 +283,24 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
       break;
   }
 
+#if REX_PLATFORM_MAC
+  if (base_address) {
+    uintptr_t rs = 0, re = 0;
+    vm_prot_t prot = 0;
+    if (MachQueryRegion(base_address, rs, re, prot)) {
+      if (allocation_type == AllocationType::kCommit ||
+          allocation_type == AllocationType::kReserveCommit) {
+        if (mprotect(base_address, length, static_cast<int>(prot_requested)) == 0) {
+          return base_address;
+        }
+        return nullptr;
+      }
+      // Reserve on an already-mapped address should fail like MAP_FIXED_NOREPLACE.
+      return nullptr;
+    }
+  }
+#endif
+
   // Build flags - always use MAP_FIXED_NOREPLACE for fixed addresses
   int flags = MAP_PRIVATE | MAP_ANONYMOUS;
 #if defined(MAP_FIXED_NOREPLACE)

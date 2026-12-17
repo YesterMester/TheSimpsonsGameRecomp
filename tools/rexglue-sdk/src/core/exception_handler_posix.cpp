@@ -24,6 +24,7 @@
 #include <rex/platform.h>
 
 #if REX_PLATFORM_MAC
+#include <dlfcn.h>
 #include <sys/ucontext.h>
 #else
 #include <ucontext.h>
@@ -272,6 +273,18 @@ static void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info,
       return;
     }
   }
+#if REX_PLATFORM_MAC
+  // Unhandled fault: log PC/symbol and restore default handler so we don't spin forever.
+  Dl_info dl_info{};
+  const char* sym = (dladdr(reinterpret_cast<void*>(thread_context.pc), &dl_info) && dl_info.dli_sname)
+                        ? dl_info.dli_sname
+                        : "<unknown>";
+  REXLOG_ERROR("Unhandled signal {} at pc={:#018x} ({}) fault_addr={:#018x} far={:#018x}",
+               signal_number, thread_context.pc, sym,
+               reinterpret_cast<uint64_t>(signal_info->si_addr),
+               static_cast<uint64_t>(mcontext->__es.__far));
+  signal(signal_number, SIG_DFL);
+#endif
 }
 
 void ExceptionHandler::Install(Handler fn, void* data) {

@@ -23,8 +23,11 @@
 
 namespace rex::ui {
 
-SettingsDialog::SettingsDialog(ImGuiDrawer* imgui_drawer, std::filesystem::path config_path)
-    : ImGuiDialog(imgui_drawer), config_path_(std::move(config_path)) {
+SettingsDialog::SettingsDialog(ImGuiDrawer* imgui_drawer, std::filesystem::path config_path,
+                               std::function<void()> on_exit)
+    : ImGuiDialog(imgui_drawer),
+      config_path_(std::move(config_path)),
+      on_exit_(std::move(on_exit)) {
   AcquireOverlayInput();
 }
 
@@ -503,13 +506,20 @@ void SettingsDialog::OnDraw(ImGuiIO& /*io*/) {
   }
   ImGui::EndChild();
 
-  // Bottom bar: Save button.
+  // Bottom bar: Save and Exit Application buttons.
   ImGui::Separator();
   if (ImGui::Button("Save to config")) {
     rex::cvar::SaveConfig(config_path_);
   }
   ImGui::SameLine();
   ImGui::TextDisabled("(%s)", config_path_.filename().string().c_str());
+  if (on_exit_) {
+    ImGui::SameLine();
+    if (ImGui::Button("Exit Application")) {
+      rex::cvar::SaveConfig(config_path_);
+      on_exit_();
+    }
+  }
 
   ImGui::End();
 }

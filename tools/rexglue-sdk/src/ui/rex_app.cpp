@@ -515,7 +515,12 @@ bool ReXApp::SetupPresentation() {
             settings_overlay_.reset();
           } else {
             settings_overlay_ =
-                std::make_unique<ui::SettingsDialog>(imgui_drawer_.get(), config_path_);
+                std::make_unique<ui::SettingsDialog>(
+                    imgui_drawer_.get(), config_path_,
+                    [this]() {
+                      if (window_)
+                        window_->RequestClose();
+                    });
           }
         });
         // The frame-trace machinery (TraceWriter, RequestFrameTrace) has been

@@ -86,7 +86,7 @@ enum class Page {
   kMods,
   kModPage
 };
-enum class Action { kNone, kPage, kNative, kAssign, kListen, kBind, kMore, kScreen, kModOpen, kModAction };
+enum class Action { kNone, kPage, kNative, kAssign, kListen, kBind, kMore, kScreen, kModOpen, kModAction, kExit };
 struct Choice {
   std::string value, label;
   bool operator==(const Choice&) const = default;
@@ -268,6 +268,16 @@ class GameMenu final : public rex::ui::WindowInputListener {
     } else if (row.action == Action::kScreen) {
       if (key == 6)
         game_ui::Open(row.screen);
+    } else if (row.action == Action::kExit) {
+      if (key == 6) {
+        Save();
+        if (window_) {
+          window_->app_context().CallInUIThread([window = window_, alive = alive_] {
+            if (alive->load())
+              window->RequestClose();
+          });
+        }
+      }
     } else if (row.action == Action::kMore) {
       if (key == 6) {
         offset_ = offset_ + kRowsPerPage >= rows_.size() ? 0 : offset_ + kRowsPerPage;
@@ -472,6 +482,10 @@ class GameMenu final : public rex::ui::WindowInputListener {
     if (!accepted)
       return;
     changed_[name] = pending_save_[name] = value;
+    if (name == "resolution_scale") {
+      changed_["draw_resolution_scale_x"] = pending_save_["draw_resolution_scale_x"] = value;
+      changed_["draw_resolution_scale_y"] = pending_save_["draw_resolution_scale_y"] = value;
+    }
     if (name == "vsync") {
       // Match the launcher's fallback policy on the next swapchain creation.
       const std::string allow_tearing = value == "true" ? "false" : "true";
@@ -607,6 +621,7 @@ class GameMenu final : public rex::ui::WindowInputListener {
         Native("Controls");
         Link("Players", Page::kPlayers);
         Link("Extras", Page::kExtras);
+        rows_.push_back(Row{.label = "Exit application", .action = Action::kExit});
         break;
       case Page::kExtras:
         if (modkit_game::Active()) Link("Mods", Page::kMods);
@@ -674,6 +689,7 @@ class GameMenu final : public rex::ui::WindowInputListener {
         Link("Keyboard and mouse", Page::kControls);
 #endif
         Link("Players", Page::kPlayers);
+        rows_.push_back(Row{.label = "Exit application", .action = Action::kExit});
         break;
       case Page::kSaves:
         break;

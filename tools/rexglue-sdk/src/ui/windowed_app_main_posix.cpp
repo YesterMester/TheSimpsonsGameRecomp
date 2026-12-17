@@ -19,15 +19,22 @@
 #include <thread>
 #include <vector>
 
+#include <rex/platform.h>
+#if !REX_PLATFORM_MAC
 #include <link.h>
+#endif
 #include <sys/mman.h>
 
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/ui/windowed_app.h>
+#if REX_PLATFORM_MAC
+#include <SDL3/SDL.h>
+#include <rex/ui/windowed_app_context_sdl.h>
+#else
 #include <rex/ui/windowed_app_context_gtk.h>
-
 #include <gtk/gtk.h>
+#endif
 
 REXCVAR_DEFINE_BOOL(code_huge_pages, true, "Memory",
                     "Map the game's code with 2 MB pages instead of 4 KB ones")
@@ -35,6 +42,7 @@ REXCVAR_DEFINE_BOOL(code_huge_pages, true, "Memory",
 
 namespace {
 
+#if !REX_PLATFORM_MAC
 // The recompiled game is tens of megabytes of code run with a flat profile, so
 // with 4 KB pages its threads miss the instruction TLB constantly. Linux maps
 // an executable file with 2 MB pages (CONFIG_READ_ONLY_THP_FOR_FS) where its
@@ -88,10 +96,50 @@ void MapCodeWithHugePages() {
     REXLOG_INFO("Code huge pages: {} MB mapped", totals.mapped >> 20);
   }
 }
+#endif  // !REX_PLATFORM_MAC
 
 }  // namespace
 
 extern "C" int main(int argc_pre_gtk, char** argv_pre_gtk) {
+#if REX_PLATFORM_MAC
+  if (!SDL_Init(SDL_INIT_VIDEO)) {
+    std::fprintf(stderr, "Failed to initialize SDL video: %s\n", SDL_GetError());
+    return EXIT_FAILURE;
+  }
+
+  auto remaining = rex::cvar::Init(argc_pre_gtk, argv_pre_gtk);
+  rex::cvar::ApplyEnvironment();
+  rex::InitLoggingEarly();
+
+  int result;
+
+  {
+    rex::ui::SDLWindowedAppContext app_context;
+
+    std::unique_ptr<rex::ui::WindowedApp> app = rex::ui::GetWindowedAppCreator()(app_context);
+
+    const auto& option_names = app->GetPositionalOptions();
+    std::map<std::string, std::string> parsed;
+    size_t count = std::min(remaining.size(), option_names.size());
+    for (size_t i = 0; i < count; ++i) {
+      parsed[option_names[i]] = remaining[i];
+    }
+    app->SetParsedArguments(std::move(parsed));
+
+    if (app->OnInitialize()) {
+      app_context.RunMainLoop();
+      result = EXIT_SUCCESS;
+    } else {
+      result = EXIT_FAILURE;
+    }
+
+    app->InvokeOnDestroy();
+  }
+
+  rex::ShutdownLogging();
+  SDL_Quit();
+  return result;
+#else
   // Before touching anything GTK+, make sure that when running on Wayland,
   // we'll still get an X11 (Xwayland) window
   setenv("GDK_BACKEND", "x11", 1);
@@ -147,4 +195,5 @@ extern "C" int main(int argc_pre_gtk, char** argv_pre_gtk) {
   rex::ShutdownLogging();
 
   return result;
+#endif
 }

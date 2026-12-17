@@ -20,6 +20,11 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if REX_PLATFORM_MAC
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <functional>
+#endif
 
 #include <rex/math.h>
 #include <rex/memory/utils.h>
@@ -44,6 +49,14 @@ namespace memory {
 
 // Convert filesystem path to valid shm_open name (must start with /, no other slashes)
 static std::string MakeShmName(const std::filesystem::path& path) {
+#if REX_PLATFORM_MAC
+  // Darwin limits shm_open names to PSHMNAMLEN (31 chars).
+  size_t h = std::hash<std::string>{}(path.string());
+  char buf[32];
+  std::snprintf(buf, sizeof(buf), "/rxg_%u_%08x", static_cast<unsigned>(getpid()),
+                static_cast<unsigned>(h & 0xFFFFFFFFu));
+  return std::string(buf);
+#else
   std::string name = path.string();
   for (char& c : name) {
     if (c == '/')
@@ -53,6 +66,7 @@ static std::string MakeShmName(const std::filesystem::path& path) {
     name.insert(name.begin(), '/');
   }
   return name;
+#endif
 }
 
 #if REX_PLATFORM_ANDROID
@@ -202,8 +216,54 @@ static PageAccess PermsToPageAccess(const char perms[5]) {
 }  // namespace
 #endif  // REX_PLATFORM_LINUX
 
+#if REX_PLATFORM_MAC
+namespace {
+static PageAccess MachProtToPageAccess(vm_prot_t prot) {
+  const bool r = (prot & VM_PROT_READ) != 0;
+  const bool w = (prot & VM_PROT_WRITE) != 0;
+  const bool x = (prot & VM_PROT_EXECUTE) != 0;
+  if (!r && !w && !x) return PageAccess::kNoAccess;
+  if (x) return w ? PageAccess::kExecuteReadWrite : PageAccess::kExecuteReadOnly;
+  return w ? PageAccess::kReadWrite : PageAccess::kReadOnly;
+}
+
+static bool MachQueryRegion(void* address, uintptr_t& out_start, uintptr_t& out_end,
+                            vm_prot_t& out_prot) {
+  mach_vm_address_t addr = reinterpret_cast<mach_vm_address_t>(address);
+  mach_vm_size_t size = 0;
+  vm_region_basic_info_data_64_t info{};
+  mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+  mach_port_t object_name = MACH_PORT_NULL;
+  kern_return_t kr = mach_vm_region(mach_task_self(), &addr, &size, VM_REGION_BASIC_INFO_64,
+                                    reinterpret_cast<vm_region_info_t>(&info), &count,
+                                    &object_name);
+  if (object_name != MACH_PORT_NULL) {
+    mach_port_deallocate(mach_task_self(), object_name);
+  }
+  if (kr != KERN_SUCCESS) return false;
+  uintptr_t req = reinterpret_cast<uintptr_t>(address);
+  if (req < addr || req >= addr + size) return false;
+  out_start = static_cast<uintptr_t>(addr);
+  out_end = static_cast<uintptr_t>(addr + size);
+  out_prot = info.protection;
+  return true;
+}
+}  // namespace
+#endif  // REX_PLATFORM_MAC
+
 void* AllocFixed(void* base_address, size_t length, AllocationType allocation_type,
                  PageAccess access) {
+#if REX_PLATFORM_MAC
+  const size_t page = page_size();
+  if (base_address) {
+    uintptr_t start = reinterpret_cast<uintptr_t>(base_address) & ~(page - 1);
+    uintptr_t end = rex::round_up(reinterpret_cast<uintptr_t>(base_address) + length, page);
+    base_address = reinterpret_cast<void*>(start);
+    length = end - start;
+  } else {
+    length = rex::round_up(length, page);
+  }
+#endif
   // Emulates Windows VirtualAlloc behavior:
   // - Reserve: create PROT_NONE mapping to hold address space
   // - Commit on existing reservation: mprotect to enable access (EEXIST path)
@@ -258,6 +318,13 @@ void* AllocFixed(void* base_address, size_t length, AllocationType allocation_ty
 }
 
 bool DeallocFixed(void* base_address, size_t length, DeallocationType deallocation_type) {
+#if REX_PLATFORM_MAC
+  const size_t page = page_size();
+  uintptr_t start = reinterpret_cast<uintptr_t>(base_address) & ~(page - 1);
+  uintptr_t end = rex::round_up(reinterpret_cast<uintptr_t>(base_address) + length, page);
+  base_address = reinterpret_cast<void*>(start);
+  length = end - start;
+#endif
   switch (deallocation_type) {
     case DeallocationType::kDecommit: {
       // Decommit: remove access first, then release physical pages
@@ -284,7 +351,20 @@ bool Protect(void* base_address, size_t length, PageAccess access, PageAccess* o
     *out_old_access = PageAccess::kNoAccess;
   }
 
-#if REX_PLATFORM_LINUX
+#if REX_PLATFORM_MAC
+  const size_t page = page_size();
+  uintptr_t start = reinterpret_cast<uintptr_t>(base_address) & ~(page - 1);
+  uintptr_t end = rex::round_up(reinterpret_cast<uintptr_t>(base_address) + length, page);
+  base_address = reinterpret_cast<void*>(start);
+  length = end - start;
+  if (out_old_access) {
+    uintptr_t rs = 0, re = 0;
+    vm_prot_t prot = 0;
+    if (MachQueryRegion(base_address, rs, re, prot)) {
+      *out_old_access = MachProtToPageAccess(prot);
+    }
+  }
+#elif REX_PLATFORM_LINUX
   // NOTE(tomc): we may want to look at doing this differently. it should work for now
   //             but there is a TOCTOU window between reading and changing.
   //             This really shouldn't be an issue since VirtualProtect on Windows isn't truly
@@ -303,7 +383,18 @@ bool Protect(void* base_address, size_t length, PageAccess access, PageAccess* o
 }
 
 bool QueryProtect(void* base_address, size_t& length, PageAccess& access_out) {
-#if !REX_PLATFORM_LINUX
+#if REX_PLATFORM_MAC
+  access_out = PageAccess::kNoAccess;
+  length = 0;
+  uintptr_t rs = 0, re = 0;
+  vm_prot_t prot = 0;
+  if (!MachQueryRegion(base_address, rs, re, prot)) {
+    return false;
+  }
+  length = static_cast<size_t>(re - reinterpret_cast<uintptr_t>(base_address));
+  access_out = MachProtToPageAccess(prot);
+  return true;
+#elif !REX_PLATFORM_LINUX
   access_out = PageAccess::kNoAccess;
   length = 0;
   return false;
@@ -373,7 +464,11 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
   if (ret < 0) {
     return kFileMappingHandleInvalid;
   }
+#if REX_PLATFORM_MAC
+  if (ftruncate(ret, static_cast<off_t>(length)) != 0) {
+#else
   if (ftruncate64(ret, static_cast<off_t>(length)) != 0) {
+#endif
     close(ret);
     shm_unlink(full_path.c_str());
     return kFileMappingHandleInvalid;
@@ -413,8 +508,13 @@ void* MapFileView(FileMappingHandle handle, void* base_address, size_t length, P
   }
 
   uint32_t prot = ToPosixProtectFlags(access);
+#if REX_PLATFORM_MAC
+  void* result = mmap(base_address, length, prot, flags, static_cast<int>(handle),
+                      static_cast<off_t>(file_offset));
+#else
   void* result = mmap64(base_address, length, prot, flags, static_cast<int>(handle),
                         static_cast<off_t>(file_offset));
+#endif
   if (result == MAP_FAILED) {
     return nullptr;
   }

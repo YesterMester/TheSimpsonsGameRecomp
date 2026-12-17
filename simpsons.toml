@@ -1,25 +1,35 @@
-anisotropic_override = 4
-resolution_scale = 4
-resolution = '4k'
 # The Simpsons Game Recompiled - macOS Apple Silicon (Metal / MoltenVK) Configuration
-# All keys are flat top-level ReXGlue cvars (do not add [section] headers).
-# You can also change most settings live in-game via:
-#   - Main/Pause Menu -> Options -> Recomp settings
-#   - F4: Runtime graphics/input/audio settings overlay
-#   - F1: Keyboard & mouse controls overlay
-#   - F3: FPS / performance overlay
+# Flat top-level ReXGlue cvars (do not add [section] headers).
+# Most settings can also be changed in The Simpsons Game Launcher.app or in-game
+# via Options -> Recomp settings, F4 (settings overlay), or Cmd+D / F2 (Debug Menu).
 
-# Graphics & Frame Rate (locked to 30 FPS by default; change to 60 whenever desired)
-frame_rate = 120
+# Display
+frame_rate = 30
 menu_frame_rate = 30
+fullscreen = true
+present_aspect_ratio = "auto"
 vsync = true
-swap_post_effect = "fxaa"
-render_target_path_vulkan = "native"
 vulkan_allow_present_mode_immediate = false
-draw_resolution_scale_x = 4
-draw_resolution_scale_y = 4
+vulkan_allow_present_mode_fifo_relaxed = false
+present_letterbox = true
+
+# Graphics & Visual Style
+render_target_path_vulkan = "native"
+resolution_scale = 1
+draw_resolution_scale_x = 1
+draw_resolution_scale_y = 1
+swap_post_effect = "fxaa"
+present_effect = "bilinear"
+visual_style = "cartoon"
 eye_shading = "clean"
 ink_outlines = "original"
+ink_outline_strength = 1.0
+color_saturation = 1.28
+color_vibrance = 0.30
+color_contrast = 1.08
+color_brightness = 0.02
+character_tessellation = "medium"
+native_resolve_buffer_mb = 256
 physics_step = "steady"
 
 # Audio
@@ -27,9 +37,12 @@ audio_maxqframes = 8
 audio_dialogue_level = 1.0
 audio_mute = false
 
-# Input (both keyboard/mouse and controller work simultaneously)
+# Input & Gameplay
+player1_device = "auto"
+player2_device = "none"
+player3_device = "none"
+player4_device = "none"
 mnk_mode = true
 native_button_prompts = true
-
-# Game
 skip_intro = true
+cheats = true

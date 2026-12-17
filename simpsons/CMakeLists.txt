@@ -241,7 +241,7 @@ endif()
 # a weak alias.
 option(SIMPSONS_DIRECT_GUEST_CALLS "Let the compiler inline calls between recompiled functions" ON)
 if(SIMPSONS_DIRECT_GUEST_CALLS AND Python3_Interpreter_FOUND
-   AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+   AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU" AND NOT APPLE)
     set(direct_dir "${CMAKE_CURRENT_BINARY_DIR}/direct_calls")
     set(direct_units ${recomp_units})
     set(direct_headers)

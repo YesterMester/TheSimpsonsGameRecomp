@@ -52,9 +52,16 @@ extern PPCFuncMapping PPCFuncMappings[];
   REX_EXTERN(name);            \
   REX_EXTERN(__imp__##name)
 
+#ifdef __APPLE__
+#define DEFINE_REX_FUNC(name)                       \
+  REX_EXTERN(__imp__##name);                        \
+  REX_WEAK_FUNC(name) { __imp__##name(ctx, base); } \
+  REX_EXTERN(__imp__##name)
+#else
 #define DEFINE_REX_FUNC(name)                                  \
   __attribute__((alias("__imp__" #name))) REX_WEAK_FUNC(name); \
   REX_EXTERN(__imp__##name)
+#endif
 
 //=============================================================================
 // Function Prologue

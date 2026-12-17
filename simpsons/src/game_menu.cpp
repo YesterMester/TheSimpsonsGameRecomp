@@ -659,6 +659,14 @@ class GameMenu final : public rex::ui::WindowInputListener {
         }
         break;
       case Page::kPC:
+        Select("Frame rate", "frame_rate",
+               "30|30 FPS;60|60 FPS;90|90 FPS;120|120 FPS;144|144 FPS;165|165 FPS;240|240 FPS;0|Unlimited",
+               Apply::kGame);
+        Select("Resolution", "resolution",
+               "|720p (Default);720p|1280x720 (720p);1080p|1920x1080 (1080p);1440p|2560x1440 (1440p);4k|3840x2160 (4K)",
+               Apply::kRestart);
+        Select("Render resolution", "resolution_scale",
+               "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
         Link("Graphics", Page::kGraphics);
         Link("Display", Page::kDisplay);
         Link("Sound", Page::kAudio);
@@ -675,7 +683,8 @@ class GameMenu final : public rex::ui::WindowInputListener {
                "|Automatic;vulkan|Vulkan;d3d12|Direct3D 12;d3d11|Direct3D 11 (experimental)",
                Apply::kRestart);
 #endif
-        Select("Render resolution", "resolution_scale", "1|1x;2|2x;3|3x;4|4x", Apply::kRestart);
+        Select("Render resolution", "resolution_scale",
+               "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
         Toggle("GPU API calls", "native_gpu_calls", Apply::kRestart);
         Select("Texture filtering", "anisotropic_override",
                "-1|Original;0|Off;2|2x;3|4x;4|8x;5|16x", Apply::kGpu);
@@ -693,11 +702,15 @@ class GameMenu final : public rex::ui::WindowInputListener {
       case Page::kDisplay:
 #if !REX_PLATFORM_ANDROID
         Toggle("Fullscreen", "fullscreen", Apply::kWindow);
+        Select("Resolution", "resolution",
+               "|720p (Default);720p|1280x720 (720p);1080p|1920x1080 (1080p);1440p|2560x1440 (1440p);4k|3840x2160 (4K)",
+               Apply::kRestart);
 #endif
         Select("Frame rate", "frame_rate",
-               "30|30;60|60;90|90;120|120;144|144;165|165;240|240;0|Unlimited", Apply::kGame);
-        Select("Menu frame rate", "menu_frame_rate", "30|30;60|60;90|90;120|120;0|Match gameplay",
+               "30|30 FPS;60|60 FPS;90|90 FPS;120|120 FPS;144|144 FPS;165|165 FPS;240|240 FPS;0|Unlimited",
                Apply::kGame);
+        Select("Menu frame rate", "menu_frame_rate",
+               "30|30 FPS;60|60 FPS;90|90 FPS;120|120 FPS;0|Match gameplay", Apply::kGame);
         Toggle("V-sync", "vsync", Apply::kRestart);
         Toggle("Keep image proportions", "present_letterbox", Apply::kPresenter);
         break;

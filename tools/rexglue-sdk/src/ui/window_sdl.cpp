@@ -3,13 +3,56 @@
 #include <algorithm>
 #include <cmath>
 
+#include <rex/cvar.h>
+#include <rex/graphics/video_mode_util.h>
 #include <rex/logging.h>
 #include <rex/ui/surface_mac.h>
 #include <rex/ui/windowed_app_context_sdl.h>
 
+REXCVAR_DECLARE(int32_t, window_width);
+REXCVAR_DECLARE(int32_t, window_height);
+REXCVAR_DECLARE(int32_t, video_mode_width);
+REXCVAR_DECLARE(int32_t, video_mode_height);
+
 namespace rex::ui {
 
 namespace {
+
+uint32_t ResolveWindowWidth(uint32_t requested_width) {
+  if (REXCVAR_GET(window_width) > 0) {
+    return uint32_t(REXCVAR_GET(window_width));
+  }
+  if (!rex::cvar::HasNonDefaultValue("window_width")) {
+    if (rex::cvar::HasNonDefaultValue("video_mode_width") && REXCVAR_GET(video_mode_width) > 0) {
+      return uint32_t(std::clamp(REXCVAR_GET(video_mode_width), 1, 8192));
+    }
+    int32_t preset_width = 0;
+    int32_t preset_height = 0;
+    if (rex::graphics::video_mode_util::TryGetResolutionPresetFromCVar(preset_width,
+                                                                       preset_height)) {
+      return uint32_t(std::clamp(preset_width, 1, 8192));
+    }
+  }
+  return requested_width;
+}
+
+uint32_t ResolveWindowHeight(uint32_t requested_height) {
+  if (REXCVAR_GET(window_height) > 0) {
+    return uint32_t(REXCVAR_GET(window_height));
+  }
+  if (!rex::cvar::HasNonDefaultValue("window_height")) {
+    if (rex::cvar::HasNonDefaultValue("video_mode_height") && REXCVAR_GET(video_mode_height) > 0) {
+      return uint32_t(std::clamp(REXCVAR_GET(video_mode_height), 1, 8192));
+    }
+    int32_t preset_width = 0;
+    int32_t preset_height = 0;
+    if (rex::graphics::video_mode_util::TryGetResolutionPresetFromCVar(preset_width,
+                                                                       preset_height)) {
+      return uint32_t(std::clamp(preset_height, 1, 8192));
+    }
+  }
+  return requested_height;
+}
 
 VirtualKey TranslateSdlScancode(SDL_Scancode scancode) {
   if (scancode >= SDL_SCANCODE_A && scancode <= SDL_SCANCODE_Z) {
@@ -181,8 +224,19 @@ bool SDLWindow::OpenImpl() {
   if (IsFullscreen()) {
     flags |= SDL_WINDOW_FULLSCREEN;
   }
-  int w = std::max(320, int(GetDesiredLogicalWidth()));
-  int h = std::max(240, int(GetDesiredLogicalHeight()));
+  int w = std::max(320, int(ResolveWindowWidth(GetDesiredLogicalWidth())));
+  int h = std::max(240, int(ResolveWindowHeight(GetDesiredLogicalHeight())));
+  if (!IsFullscreen()) {
+    SDL_DisplayID display = SDL_GetPrimaryDisplay();
+    SDL_Rect usable{};
+    if (display && SDL_GetDisplayUsableBounds(display, &usable) && usable.w > 0 && usable.h > 0) {
+      if (w > usable.w || h > usable.h) {
+        double scale = std::min(double(usable.w) / double(w), double(usable.h) / double(h));
+        w = std::max(320, int(std::floor(double(w) * scale)));
+        h = std::max(240, int(std::floor(double(h) * scale)));
+      }
+    }
+  }
   sdl_window_ = SDL_CreateWindow(GetTitle().c_str(), w, h, flags);
   if (!sdl_window_) {
     REXLOG_ERROR("macOS SDLWindow: failed to create window: {}", SDL_GetError());

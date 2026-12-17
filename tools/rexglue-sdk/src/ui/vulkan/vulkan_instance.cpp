@@ -9,6 +9,7 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -36,6 +37,11 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
   vulkan_instance->renderdoc_api_ = RenderDocAPI::CreateIfConnected();
 
   // Load the loader library.
+#if REX_PLATFORM_MAC
+  // MoltenVK 1.4.x Metal 3 argument buffers corrupt descriptor bindings on native render targets
+  // (causing black title/menu screens). Default to direct Metal bindings unless overridden.
+  setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);
+#endif
 
   Functions& ifn = vulkan_instance->functions_;
 

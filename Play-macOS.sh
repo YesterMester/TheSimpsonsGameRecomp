@@ -30,6 +30,9 @@ for icd in \
 done
 
 export DYLD_LIBRARY_PATH="$SDK_OUT_DIR:/opt/homebrew/lib:/usr/local/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
+# MoltenVK 1.4.x Metal 3 argument buffers corrupt descriptor bindings on native render targets
+# (causing black title/menu screens). Direct Metal bindings render menus and 3D gameplay cleanly.
+export MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS="${MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS:-0}"
 
 CONFIG_FILE="$SCRIPT_DIR/simpsons.toml"
 if [[ -f "$CONFIG_FILE" ]]; then

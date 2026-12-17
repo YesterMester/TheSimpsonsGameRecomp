@@ -620,8 +620,12 @@ cmake -S tools/extract-xiso -B tools/extract-xiso/build -G Ninja
 cmake --build tools/extract-xiso/build
 ./tools/extract-xiso/build/extract-xiso -x "Simpsons Game, The (USA).iso" -d game_data
 
-# Launch the game
+# Launch the game from Terminal, or build a double-clickable macOS .app bundle
 ./Play-macOS.sh
+
+# Build standalone "The Simpsons Game.app" (prompts to select your Xbox 360 ISO on first run if game_data is missing)
+./tools/build_macos_app.sh
+open "The Simpsons Game.app"
 ```
 
 Notes for macOS Apple Silicon:

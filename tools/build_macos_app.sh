@@ -337,7 +337,17 @@ done
 export DYLD_LIBRARY_PATH="$FRAMEWORKS_DIR:/opt/homebrew/lib:/usr/local/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 export MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS="${MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS:-0}"
 
-exec "$MACOS_DIR/simpsons" --game_data_root="$GAME_DATA_DIR" "$@"
+# Finder / LaunchServices sets CWD to / (read-only) and may pass -psn_* arguments.
+cd "$APP_SUPPORT_DIR"
+CLEAN_ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    -psn_*) ;;
+    *) CLEAN_ARGS+=("$arg") ;;
+  esac
+done
+
+exec "$MACOS_DIR/simpsons" --game_data_root="$GAME_DATA_DIR" ${CLEAN_ARGS[@]+"${CLEAN_ARGS[@]}"}
 LAUNCHER
 
 chmod +x "$MACOS_DIR/TheSimpsonsGame"

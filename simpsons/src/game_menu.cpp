@@ -627,11 +627,11 @@ class GameMenu final : public rex::ui::WindowInputListener {
         if (modkit_game::Active()) Link("Mods", Page::kMods);
         Toggle("Skip intro logos", "skip_intro", Apply::kGame);
         Toggle("Skip cutscenes", "cutscene_skip", Apply::kGame);
-        // Both are about the save being played, so only in the game.
+        // Achievements need an active save; Debug menu is always reachable.
         if (game_ui::InGame()) {
           ScreenLink("Achievements", game_ui::Screen::kAchievements);
-          ScreenLink("Debug menu", game_ui::Screen::kDebugMenu);
         }
+        ScreenLink("Debug menu", game_ui::Screen::kDebugMenu);
         Native("Downloads");
         Native("Credits");
         break;
@@ -690,6 +690,8 @@ class GameMenu final : public rex::ui::WindowInputListener {
         Link("Keyboard and mouse", Page::kControls);
 #endif
         Link("Players", Page::kPlayers);
+        Toggle("Cheats", "cheats", Apply::kGame);
+        ScreenLink("Debug menu", game_ui::Screen::kDebugMenu);
         rows_.push_back(Row{.label = "Exit application", .action = Action::kExit});
         break;
       case Page::kSaves:

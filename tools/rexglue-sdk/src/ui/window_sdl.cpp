@@ -256,6 +256,17 @@ void SDLWindow::FocusImpl() {
   }
 }
 
+uint32_t SDLWindow::GetLatestDpiImpl() const {
+  if (!sdl_window_) {
+    return GetMediumDpi();
+  }
+  float scale = SDL_GetWindowDisplayScale(sdl_window_);
+  if (scale <= 0.0f) {
+    return GetMediumDpi();
+  }
+  return static_cast<uint32_t>(std::lround(scale * GetMediumDpi()));
+}
+
 void SDLWindow::UpdateCursorState() {
   if (!sdl_window_) {
     return;

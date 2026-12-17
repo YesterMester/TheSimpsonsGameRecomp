@@ -50,7 +50,7 @@
 REXCVAR_DEFINE_BOOL(present_render_pass_clear, true, "UI/Presenter",
                     "Clear render pass during presentation");
 
-REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_immediate, true, "UI/Vulkan",
+REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_immediate, !REX_PLATFORM_MAC, "UI/Vulkan",
                     "Allow immediate present mode (no vsync)");
 
 REXCVAR_DEFINE_BOOL(vulkan_allow_present_mode_mailbox, true, "UI/Vulkan",

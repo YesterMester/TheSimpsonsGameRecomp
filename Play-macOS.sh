@@ -31,4 +31,10 @@ done
 
 export DYLD_LIBRARY_PATH="$SDK_OUT_DIR:/opt/homebrew/lib:/usr/local/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 
-exec "$BUILD_DIR/simpsons" --game_data_root="$GAME_DATA_DIR" "$@"
+CONFIG_FILE="$SCRIPT_DIR/simpsons.toml"
+CONFIG_ARGS=()
+if [[ -f "$CONFIG_FILE" ]]; then
+  CONFIG_ARGS=(--config="$CONFIG_FILE")
+fi
+
+exec "$BUILD_DIR/simpsons" "${CONFIG_ARGS[@]}" --game_data_root="$GAME_DATA_DIR" "$@"

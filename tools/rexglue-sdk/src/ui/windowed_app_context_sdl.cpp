@@ -21,13 +21,16 @@ void SDLWindowedAppContext::PlatformQuitFromUIThread() {
 }
 
 void SDLWindowedAppContext::RequestPaint() {
-  NotifyUILoopOfPendingFunctions();
+  if (!paint_requested_.exchange(true, std::memory_order_acq_rel)) {
+    NotifyUILoopOfPendingFunctions();
+  }
 }
 
 void SDLWindowedAppContext::RunMainLoop() {
   while (!HasQuitFromUIThread()) {
     SDL_Event event;
-    if (SDL_WaitEventTimeout(&event, 16)) {
+    int timeout_ms = paint_requested_.load(std::memory_order_acquire) ? 0 : 16;
+    if (SDL_WaitEventTimeout(&event, timeout_ms)) {
       do {
         if (event.type == SDL_EVENT_QUIT) {
           if (window_) {
@@ -42,7 +45,8 @@ void SDLWindowedAppContext::RunMainLoop() {
       } while (!HasQuitFromUIThread() && SDL_PollEvent(&event));
     }
     ExecutePendingFunctionsFromUIThread();
-    if (window_ && !HasQuitFromUIThread()) {
+    if (window_ && !HasQuitFromUIThread() &&
+        paint_requested_.exchange(false, std::memory_order_acq_rel)) {
       window_->Paint();
     }
   }

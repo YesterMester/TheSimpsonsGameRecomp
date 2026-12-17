@@ -1,0 +1,28 @@
+# The Simpsons Game Recompiled - macOS Apple Silicon (Metal / MoltenVK) Configuration
+# You can also change most settings live in-game via:
+#   - Main/Pause Menu -> Options -> Recomp settings
+#   - F4: Runtime graphics/input/audio settings overlay
+#   - F1: Keyboard & mouse controls overlay
+#   - F3: FPS / performance overlay
+
+[GPU]
+frame_rate = 60
+menu_frame_rate = 30
+vsync = true
+swap_post_effect = "fxaa"
+render_target_path_vulkan = "fsi"
+vulkan_allow_present_mode_immediate = false
+draw_resolution_scale_x = 1
+draw_resolution_scale_y = 1
+eye_shading = "clean"
+ink_outlines = "original"
+physics_step = "steady"
+
+[Audio]
+audio_maxqframes = 8
+audio_dialogue_level = 1.0
+audio_mute = false
+
+[Input]
+mnk_mode = true
+native_button_prompts = true

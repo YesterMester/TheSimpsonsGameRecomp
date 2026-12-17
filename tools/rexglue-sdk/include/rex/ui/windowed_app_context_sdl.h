@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <SDL3/SDL.h>
 #include <rex/ui/windowed_app_context.h>
 
@@ -21,6 +22,7 @@ class SDLWindowedAppContext final : public WindowedAppContext {
 
  private:
   uint32_t wake_event_ = 0;
+  std::atomic<bool> paint_requested_{false};
   SDLWindow* window_ = nullptr;
 };
 

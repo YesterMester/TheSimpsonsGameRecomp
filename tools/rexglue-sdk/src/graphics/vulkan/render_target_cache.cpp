@@ -260,7 +260,11 @@ REXCVAR_DECLARE(bool, vulkan_dynamic_rendering);
 // lot of GPU time per pixel. The host path's old character-color defect did
 // not reproduce on character-bearing frame traces, and menus, FMV, cutscenes
 // and gameplay render identically on both, so "native" is the default.
+#if REX_PLATFORM_MAC
+REXCVAR_DEFINE_STRING(render_target_path_vulkan, "fsi", "GPU/Vulkan",
+#else
 REXCVAR_DEFINE_STRING(render_target_path_vulkan, "native", "GPU/Vulkan",
+#endif
                       "Render target path: native (GPU render targets) or fsi (EDRAM "
                       "emulation in the pixel shader)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);

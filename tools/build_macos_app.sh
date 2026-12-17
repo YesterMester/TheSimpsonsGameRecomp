@@ -317,7 +317,7 @@ else
   fi
 fi
 if [[ -f "$CONFIG_FILE" ]]; then
-  ln -sf "$CONFIG_FILE" "$MACOS_DIR/simpsons.toml"
+  export REX_CONFIG_PATH="$CONFIG_FILE"
 fi
 
 # Configure Vulkan / MoltenVK ICD (bundled first, then Homebrew fallback)

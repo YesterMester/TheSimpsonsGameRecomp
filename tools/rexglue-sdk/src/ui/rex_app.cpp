@@ -185,8 +185,15 @@ bool ReXApp::SetupEnvironment() {
     cache_dir = user_dir / "cache";
   }
 
-  PathConfig path_config{game_dir, user_dir, update_dir, cache_dir,
-                         exe_dir / (std::string(GetName()) + ".toml")};
+  std::filesystem::path default_config = exe_dir / (std::string(GetName()) + ".toml");
+#if REX_PLATFORM_MAC
+  if (const char* env_cfg = std::getenv("REX_CONFIG_PATH"); env_cfg && env_cfg[0]) {
+    default_config = env_cfg;
+  } else if (!std::filesystem::exists(default_config)) {
+    default_config = user_dir / (std::string(GetName()) + ".toml");
+  }
+#endif
+  PathConfig path_config{game_dir, user_dir, update_dir, cache_dir, default_config};
   OnConfigurePaths(path_config);
   game_data_root_ = path_config.game_data_root;
   user_data_root_ = path_config.user_data_root;

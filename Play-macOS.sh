@@ -33,6 +33,11 @@ export DYLD_LIBRARY_PATH="$SDK_OUT_DIR:/opt/homebrew/lib:/usr/local/lib${DYLD_LI
 # MoltenVK 1.4.x Metal 3 argument buffers corrupt descriptor bindings on native render targets
 # (causing black title/menu screens). Direct Metal bindings render menus and 3D gameplay cleanly.
 export MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS="${MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS:-0}"
+export MVK_CONFIG_LOG_LEVEL="${MVK_CONFIG_LOG_LEVEL:-1}"
+export MVK_CONFIG_DEBUG="${MVK_CONFIG_DEBUG:-0}"
+export MVK_CONFIG_PERFORMANCE_TRACKING="${MVK_CONFIG_PERFORMANCE_TRACKING:-0}"
+export MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS="${MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS:-0}"
+export MVK_CONFIG_FAST_MATH_ENABLED="${MVK_CONFIG_FAST_MATH_ENABLED:-1}"
 
 CONFIG_FILE="$SCRIPT_DIR/simpsons.toml"
 if [[ -f "$CONFIG_FILE" ]]; then

@@ -22,7 +22,11 @@
 #include <rex/ui/vulkan/instance.h>
 #include <rex/ui/vulkan/presenter.h>
 
+#if REX_PLATFORM_MAC
+REXCVAR_DEFINE_BOOL(vulkan_log_debug_messages, false, "UI/Vulkan", "Log Vulkan debug messages");
+#else
 REXCVAR_DEFINE_BOOL(vulkan_log_debug_messages, true, "UI/Vulkan", "Log Vulkan debug messages");
+#endif
 
 namespace rex {
 namespace ui {
@@ -41,6 +45,15 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
   // MoltenVK 1.4.x Metal 3 argument buffers corrupt descriptor bindings on native render targets
   // (causing black title/menu screens). Default to direct Metal bindings unless overridden.
   setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);
+  // Performance tuning for Apple Silicon Metal (especially 2K/4K render scaling):
+  // silence per-pipeline primitive-restart warnings, disable debug/perf counters,
+  // allow async Metal command buffer submission, and enable Metal fast-math shaders.
+  setenv("MVK_CONFIG_LOG_LEVEL", "1", 0);
+  setenv("MVK_CONFIG_DEBUG", "0", 0);
+  setenv("MVK_CONFIG_PERFORMANCE_TRACKING", "0", 0);
+  setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "0", 0);
+  setenv("MVK_CONFIG_FAST_MATH_ENABLED", "1", 0);
+  setenv("MVK_CONFIG_RESUME_LOST_DEVICE", "1", 0);
 #endif
 
   Functions& ifn = vulkan_instance->functions_;

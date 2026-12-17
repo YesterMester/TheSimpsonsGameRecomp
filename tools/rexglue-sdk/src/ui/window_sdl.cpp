@@ -262,6 +262,9 @@ bool SDLWindow::OpenImpl() {
 }
 
 void SDLWindow::RequestCloseImpl() {
+  if (sdl_window_) {
+    SDL_HideWindow(sdl_window_);
+  }
   WindowDestructionReceiver receiver(this);
   OnBeforeClose(receiver);
   if (receiver.IsWindowDestroyed()) {

@@ -1,3 +1,6 @@
+anisotropic_override = 4
+resolution_scale = 4
+resolution = '4k'
 # The Simpsons Game Recompiled - macOS Apple Silicon (Metal / MoltenVK) Configuration
 # All keys are flat top-level ReXGlue cvars (do not add [section] headers).
 # You can also change most settings live in-game via:
@@ -7,14 +10,14 @@
 #   - F3: FPS / performance overlay
 
 # Graphics & Frame Rate (locked to 30 FPS by default; change to 60 whenever desired)
-frame_rate = 30
+frame_rate = 120
 menu_frame_rate = 30
 vsync = true
 swap_post_effect = "fxaa"
 render_target_path_vulkan = "native"
 vulkan_allow_present_mode_immediate = false
-draw_resolution_scale_x = 1
-draw_resolution_scale_y = 1
+draw_resolution_scale_x = 4
+draw_resolution_scale_y = 4
 eye_shading = "clean"
 ink_outlines = "original"
 physics_step = "steady"
@@ -27,3 +30,6 @@ audio_mute = false
 # Input (both keyboard/mouse and controller work simultaneously)
 mnk_mode = true
 native_button_prompts = true
+
+# Game
+skip_intro = true

@@ -625,6 +625,7 @@ class GameMenu final : public rex::ui::WindowInputListener {
         break;
       case Page::kExtras:
         if (modkit_game::Active()) Link("Mods", Page::kMods);
+        Toggle("Skip intro logos", "skip_intro", Apply::kGame);
         Toggle("Skip cutscenes", "cutscene_skip", Apply::kGame);
         // Both are about the save being played, so only in the game.
         if (game_ui::InGame()) {

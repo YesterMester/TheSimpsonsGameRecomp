@@ -628,6 +628,17 @@ void ReXApp::OnClosing(ui::UIEvent& e) {
   // playing, the pipeline cache is written first), so if shutdown has not
   // finished in time, end the process.
   int32_t watchdog_seconds = REXCVAR_GET(shutdown_watchdog_seconds);
+#if REX_PLATFORM_MAC
+  // On macOS, suspending/terminating guest threads via POSIX signals can deadlock
+  // TerminateTitle() / module_thread_.join(). Hide the window, pause audio, and
+  // exit promptly so macOS never shows a "Not Responding" beachball.
+  std::thread([complete = shutdown_complete_]() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    if (!complete->load(std::memory_order_acquire)) {
+      std::_Exit(0);
+    }
+  }).detach();
+#else
   if (watchdog_seconds > 0) {
     std::thread([watchdog_seconds, complete = shutdown_complete_]() {
       std::this_thread::sleep_for(std::chrono::seconds(watchdog_seconds));
@@ -646,6 +657,7 @@ void ReXApp::OnClosing(ui::UIEvent& e) {
       std::_Exit(0);
     }).detach();
   }
+#endif
   if (runtime_ && runtime_->kernel_state()) {
     // Finish audio callbacks while the guest threads they may wait for still
     // run. Keep drivers and decoder state alive until those threads stop.
@@ -653,7 +665,9 @@ void ReXApp::OnClosing(ui::UIEvent& e) {
       REXLOG_INFO("Shutdown: pause audio callbacks");
       audio->Pause();
     }
+#if !REX_PLATFORM_MAC
     runtime_->kernel_state()->TerminateTitle();
+#endif
   }
   app_context().QuitFromUIThread();
 }

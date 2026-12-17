@@ -184,6 +184,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"
         $<$<CONFIG:RelWithDebInfo,Release>:-O3>
         -march=${SIMPSONS_X86_MARCH}
     )
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU"
+   AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|ARM64|arm64")
+    target_compile_options(simpsons PRIVATE
+        $<$<CONFIG:RelWithDebInfo,Release>:-O3>
+    )
 endif()
 
 # Recompiled functions keep the guest condition register fields, CTR, XER and

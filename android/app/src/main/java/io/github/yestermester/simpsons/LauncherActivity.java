@@ -145,7 +145,10 @@ public final class LauncherActivity extends Activity {
                 Uri uri = request.getUrl();
                 if (!isLocal(uri)) return emptyResponse(403, "Forbidden");
                 String path = uri.getPath();
-                if (path == null || path.equals("/")) path = "/index.html";
+                if (path == null || path.equals("/")) {
+                    path = preferences.getString("ui_language", "en").equals("es")
+                            ? "/index-es.html" : "/index.html";
+                }
                 if (path.contains("..") || path.contains("\\") || !request.getMethod().equals("GET")) {
                     return emptyResponse(403, "Forbidden");
                 }
@@ -333,6 +336,7 @@ public final class LauncherActivity extends Activity {
 
     private final class Bridge {
         @JavascriptInterface public String theme() { return preferences.getString("ui_theme", "system"); }
+        @JavascriptInterface public String language() { return preferences.getString("ui_language", "en"); }
         @JavascriptInterface public synchronized String request(String method, String path, String body) {
             try {
                 JSONObject data = new JSONObject(body);
@@ -354,6 +358,11 @@ public final class LauncherActivity extends Activity {
                         String theme = data.optString("theme", "system");
                         if (!theme.equals("light") && !theme.equals("dark")) theme = "system";
                         preferences.edit().putString("ui_theme", theme).apply();
+                        return result(true, "Saved").toString();
+                    case "/api/ui-language":
+                        String language = data.optString("language", "en");
+                        if (!language.equals("es")) language = "en";
+                        preferences.edit().putString("ui_language", language).apply();
                         return result(true, "Saved").toString();
                     case "/api/launch":
                         if (isWorking() || !prepared || !engineReady || !hasGame()) return result(false, "Import your game files and wait for preparation to finish.").toString();
@@ -435,6 +444,7 @@ public final class LauncherActivity extends Activity {
         if (installResult != null) install.put("ok", installResult);
         return new JSONObject().put("engine_ready", engineReady && prepared).put("gamedata_ready", hasGame())
                 .put("running", gameRunning).put("engine_date", "Android ARM64")
+                .put("ui_language", preferences.getString("ui_language", "en"))
                 .put("version", getPackageManager().getPackageInfo(getPackageName(), 0).versionName)
                 .put("platforms", new JSONArray().put(new JSONObject().put("name", "Android · Vulkan").put("state", "development")))
                 .put("github_repo", "YesterMester/TheSimpsonsGameRecomp").put("install", install).put("preparing", busy && !prepared)
@@ -442,8 +452,12 @@ public final class LauncherActivity extends Activity {
                 .put("update", updater.state())
                 .put("backups", listBackups()).put("mods", modPackages == null ? new JSONArray() : modPackages.list())
                 .put("modkit_ready", prepared && modPackages != null).put("patches", gamePatches.list()
-                        .put(new JSONObject().put("id", "cutscene_skip").put("name", "Skip cutscenes")
-                                .put("desc", "Tap a button to show the skip prompt. B opens an in-game confirmation. Takes effect next launch.")
+                        .put(new JSONObject().put("id", "cutscene_skip")
+                                .put("name", preferences.getString("ui_language", "en").equals("es")
+                                        ? "Omitir cinemáticas" : "Skip cutscenes")
+                                .put("desc", preferences.getString("ui_language", "en").equals("es")
+                                        ? "Pulsa un botón para mostrar la opción de omitir. B abre una confirmación dentro del juego. Se aplica al siguiente inicio."
+                                        : "Tap a button to show the skip prompt. B opens an in-game confirmation. Takes effect next launch.")
                                 .put("state", values.optBoolean("cutscene_skip", true) ? "on" : "off").put("available", true)));
     }
 

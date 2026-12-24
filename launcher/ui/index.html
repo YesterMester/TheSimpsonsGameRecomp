@@ -837,6 +837,13 @@
             <option value="dark">Dark — Springfield by night</option>
           </select>
         </div>
+        <div class="field">
+          <label>Launcher language</label>
+          <select id="s-ui_language">
+            <option value="en">English</option>
+            <option value="es">Español</option>
+          </select>
+        </div>
       </div>
     </div>
 
@@ -2214,7 +2221,7 @@ async function flushSettings(){
   return savePending ? saveSettings() : true;
 }
 document.querySelectorAll("#tab-settings select, #tab-settings input").forEach(el => {
-  if (el.id === "s-ui_theme") return;
+  if (el.id === "s-ui_theme" || el.id === "s-ui_language") return;
   el.addEventListener("change", scheduleSave);
 });
 $("#s-mods_language").addEventListener("change", () => {
@@ -2302,6 +2309,7 @@ $("#edittouchlayout").onclick = async () => {
   if (!result.ok) showToast(result.msg || "Could not open the control editor.");
 };
 </script>
+<script src="/launcher-language.js"></script>
 
 </body>
 </html>

@@ -1,0 +1,10 @@
+{
+  "mod.title": "Derribos experimentales",
+  "mod.description": "Prototipo experimental de tumbos del personaje completo, sin un solucionador de cadáver articulado.",
+  "title": "Derribos experimentales",
+  "enabled": "Activar derribos experimentales",
+  "run_impact": "Derribos al chocar con NPC",
+  "punch_impact": "Reacciones al recibir daño",
+  "push_downed": "Empujar personajes derribados",
+  "player_enabled": "Permitir derribos del jugador"
+}

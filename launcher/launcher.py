@@ -91,6 +91,7 @@ DEFAULT_CONFIG = {
     "diagnostics_enabled": False,
     # Launcher colour theme: "system", "light" or "dark".
     "ui_theme": "system",
+    "ui_language": "en",
     "engine": {
         "Linux": "simpsons/out/build/linux-amd64-relwithdebinfo/simpsons",
         "Windows": "simpsons/out/build/win-amd64-relwithdebinfo/simpsons.exe",
@@ -923,7 +924,98 @@ def retire_instant_popin_patch():
     shutil.rmtree(USER_DATA / "cache", ignore_errors=True)
 
 
-def patches_list():
+def ui_language():
+    language = CONFIG.get("ui_language", "en")
+    return language if language in ("en", "es") else "en"
+
+
+def localize_ui_text(text, language=None):
+    language = language or ui_language()
+    if language != "es" or not isinstance(text, str):
+        return text
+    match = re.fullmatch(r"Update available: (\S+) \(you're on (\S+)\)", text)
+    if match:
+        return f"Actualización disponible: {match.group(1)} (tienes la {match.group(2)})"
+    if text.startswith("You're up to date"):
+        latest = re.search(r"latest release:\s*([^)\n]+)", text)
+        return f"Ya tienes la última versión (última publicada: {latest.group(1).strip() if latest else 'ninguna'})."
+    match = re.match(r"A newer release \(([^)]+)\) exists but has no ([^ ]+) asset", text)
+    if match:
+        return f"Existe una versión más reciente ({match.group(1)}), pero aún no tiene un archivo {match.group(2)} para esta plataforma."
+    match = re.match(r"Update check failed: (.*)", text)
+    if match:
+        return f"La búsqueda de actualizaciones falló: {match.group(1)}"
+    match = re.match(r"Updated to ([^.]+)\. Restart the launcher\.", text)
+    if match:
+        return f"Actualizado a {match.group(1)}. Reinicia el lanzador."
+    match = re.match(r"^(.+) installed\. Enable it when you are ready\.$", text)
+    if match:
+        return f"{match.group(1)} instalado. Actívalo cuando estés listo."
+    translations = {
+        "No GitHub repository configured.": "No hay ningún repositorio de GitHub configurado.",
+        "No published releases yet.": "Todavía no hay publicaciones disponibles.",
+        "Downloading...": "Descargando...",
+        "Extracting...": "Extrayendo...",
+        "Installing...": "Instalando...",
+        "Update already in progress.": "La actualización ya está en curso.",
+        "Update started.": "Actualización iniciada.",
+        "Close the game before updating — its files may be in use.": "Cierra el juego antes de actualizar — sus archivos podrían estar en uso.",
+        "No update ready to apply — check for updates first.": "No hay ninguna actualización lista — busca actualizaciones primero.",
+        "Close the game before changing mods.": "Cierra el juego antes de cambiar los mods.",
+        "Mods updated.": "Mods actualizados.",
+        "Unknown mod action": "Acción de mod desconocida",
+        "Invalid mod order": "Orden de mods no válido",
+        "Use Enable or Disable to change the active mods": "Usa Activar o Desactivar para cambiar los mods activos",
+        "Choose On or Off.": "Elige Activar o Desactivar.",
+        "Close the game before changing patches.": "Cierra el juego antes de cambiar los parches.",
+        "Cutscene skipping updated.": "El salto de cinemáticas se actualizó.",
+        "unknown patch": "Parche desconocido",
+        "This game build needs the Modkit runtime before mods can be enabled.": "Esta versión del juego necesita el runtime de Modkit antes de poder activar mods.",
+        "installed. Enable it when you are ready.": "instalado. Actívalo cuando estés listo.",
+        "Update failed:": "La actualización falló:",
+        "You're up to date": "Ya tienes la última versión",
+        "Update available": "Actualización disponible",
+        "Update check failed": "La búsqueda de actualizaciones falló",
+        "This CPU needs the build for older CPUs": "Esta CPU necesita la versión para CPUs sin AVX2",
+        "A newer release": "Existe una versión más reciente",
+        "You're up to date": "Ya tienes la última versión",
+        "Update available": "Actualización disponible",
+    }
+    if text in translations:
+        return translations[text]
+    for prefix, replacement in tuple(translations.items()):
+        if text.startswith(prefix):
+            return replacement + text[len(prefix):]
+    return text
+
+
+def patches_list(language=None):
+    language = language or ui_language()
+    es = language == "es"
+    if es:
+        intro_state = patch_skip_intro_state()
+        episode_state = start_episode_state()
+        return [
+            {"id": "skip_intro", "name": "Omitir vídeos de logos",
+             "desc": "Inicia directamente el juego y omite los vídeos de EA, Fox y Gracie.",
+             "state": "no disponible" if intro_state == "unavailable" else intro_state,
+             "available": intro_state != "unavailable"},
+            {"id": "cutscene_skip", "name": "Omitir cinemáticas",
+             "desc": "Pulsa un botón para mostrar la opción de omitir. B (o el equivalente actual) "
+                     "abre una confirmación dentro del juego. Se aplica al siguiente inicio.",
+             "state": "on" if read_settings()["cutscene_skip"] else "off", "available": True},
+            {"id": "start_episode", "name": "Iniciar episodio (selector de niveles)",
+             "desc": "Las partidas nuevas comienzan en el episodio elegido y omiten los anteriores. "
+                     "Las partidas en curso conservan su progreso. Se aplica al siguiente inicio; "
+                     "elige Tierra de chocolate para volver al juego original.",
+             "state": "no disponible" if episode_state == "unavailable" else episode_state,
+             "available": episode_state != "unavailable",
+             "options": start_episode_options()},
+            {"id": "fps_unlock", "name": "Velocidad de cuadros",
+             "desc": "Ejecuta los niveles a 60 FPS, a una tasa mayor o sin límite en lugar de los 30 originales. "
+                     "Configúralo en Ajustes → Cuadros por segundo.",
+             "state": "ver ajustes", "available": False},
+        ]
     return [
         {"id": "skip_intro", "name": "Skip intro logo videos",
          "desc": "Boots straight past the EA / Fox / Gracie logo movies.",
@@ -1048,8 +1140,15 @@ def list_mods():
         installed = mod_packages.installed(MODS_DIR)
         order = mod_packages.resolve(installed, selected, verify_contents=False)
         active = {m["id"] for m in order}
-        return [{"id": m["id"], "name": m["name"], "version": m["version"],
-                 "author": m.get("author", ""), "description": m.get("description", ""),
+        language = ui_language()
+        return [{"id": m["id"],
+                 "name": (m.get("names", {}).get(language)
+                          if isinstance(m.get("names"), dict) else None) or m["name"],
+                 "version": m["version"],
+                 "author": m.get("author", ""),
+                 "description": (m.get("descriptions", {}).get(language)
+                                 if isinstance(m.get("descriptions"), dict) else None)
+                                or m.get("description", ""),
                  "kind": m["kind"], "enabled": m["id"] in active,
                  "editable": (Path(m["folder"]) / ".modkit/project.json").is_file(),
                  "requested": m["id"] in selected,
@@ -1121,11 +1220,19 @@ def list_backups():
             for p in sorted(BACKUPS_DIR.glob("saves-*.zip"), reverse=True)]
 
 
-def status():
+def status(language=None):
+    language = language or ui_language()
+    es = language == "es"
+    update = dict(update_state)
+    if es:
+        for key in ("msg", "apply_msg"):
+            if update.get(key):
+                update[key] = localize_ui_text(update[key], "es")
     return {
         "version": VERSION,
         "platform": PLAT,
         "ui_theme": CONFIG.get("ui_theme", "system"),
+        "ui_language": CONFIG.get("ui_language", "en"),
         "engine_ready": GAME_BIN.exists(),
         "engine_date": time.strftime("%Y-%m-%d %H:%M", time.localtime(GAME_BIN.stat().st_mtime)) if GAME_BIN.exists() else None,
         "gamedata_ready": gamedata_ok(),
@@ -1136,11 +1243,11 @@ def status():
         "mods": list_mods(),
         "modkit_ready": modkit_ready(),
         "backups": list_backups(),
-        "patches": patches_list(),
+        "patches": patches_list(language),
         "github_repo": CONFIG.get("github_repo", ""),
         "diagnostics_enabled": diagnostics_enabled(),
         "capture_armed": capture_armed(),
-        "update": update_state,
+        "update": update,
         "steam_available": bool(shutil.which("steamos-add-to-steam") or shutil.which("steam")),
         "install": {"running": install_state["running"], "ok": install_state["ok"],
                     "log": install_state["log"][-40:]},
@@ -2768,6 +2875,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _send_api(self, code, body):
+        if ui_language() == "es" and isinstance(body, dict):
+            body = dict(body)
+            for key in ("msg", "error", "apply_msg"):
+                if isinstance(body.get(key), str):
+                    body[key] = localize_ui_text(body[key], "es")
+        self._send(code, body)
+
     def _addressed_here(self):
         # Other web pages can't read this server's answers, except one whose
         # domain name has been pointed at 127.0.0.1 (DNS rebinding). Its
@@ -2783,10 +2898,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(403, {"error": "forbidden"})
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        if path in ("/", "/index.html"):
-            html = (UI_DIR / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
+        if path in ("/", "/index.html", "/index-es.html"):
+            language = CONFIG.get("ui_language", "en")
+            if language not in ("en", "es"):
+                language = "en"
+            page = "index-es.html" if (path == "/index-es.html" or
+                                       (path == "/" and language == "es")) else "index.html"
+            html = (UI_DIR / page).read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
             html = html.replace("__THEME__", CONFIG.get("ui_theme", "system"))
             return self._send(200, html.encode(), "text/html; charset=utf-8")
+        if path == "/launcher-language.js":
+            script = (UI_DIR / "launcher-language.js").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
+            return self._send(200, script.encode(), "text/javascript; charset=utf-8")
         if path == "/api/ping":
             return self._send(200, {"app": "simpsons-launcher", "version": VERSION})
         if path == "/mission-editor.js":
@@ -2797,7 +2920,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/api/") and not self._token_ok():
             return self._send(403, {"error": "bad token"})
         if path == "/api/status":
-            return self._send(200, status())
+            return self._send(200, status(ui_language()))
         if path == "/api/settings":
             return self._send(200, {"values": read_settings(),
                                     "defaults": {k: v[1] for k, v in SETTINGS_SCHEMA.items()},
@@ -2845,18 +2968,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "msg": "The request needs a valid JSON object."})
         if path == "/api/launch":
             ok, msg = launch_game(quick_launch=body.get("quick_launch"))
-            return self._send(200 if ok else 409, {"ok": ok, "msg": msg})
+            return self._send_api(200 if ok else 409, {"ok": ok, "msg": msg})
         if path == "/api/stop":
             ok, msg = stop_game()
-            return self._send(200, {"ok": ok, "msg": msg})
+            return self._send_api(200, {"ok": ok, "msg": msg})
         if path == "/api/mods":
             result = change_mod(body)
-            return self._send(200 if result["ok"] else 409, result)
+            return self._send_api(200 if result["ok"] else 409, result)
         if path == "/api/mod-projects":
-            return self._send(409, {"ok": False, "msg": "Open the separate Modkit application to create and edit projects."})
+            return self._send_api(409, {"ok": False, "msg": "Open the separate Modkit application to create and edit projects."})
         if path == "/api/open-modkit":
             ok, msg = open_modkit(body.get("id"))
-            return self._send(200 if ok else 409, {"ok": ok, "msg": msg})
+            return self._send_api(200 if ok else 409, {"ok": ok, "msg": msg})
         if path == "/api/settings":
             try:
                 return self._send(200, {"values": write_settings(body.get("values", {}))})
@@ -2864,7 +2987,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._send(400, {"error": str(error)})
         if path == "/api/install":
             if install_state["running"]:
-                return self._send(409, {"ok": False, "msg": "install already running"})
+                return self._send_api(409, {"ok": False, "msg": "install already running"})
             threading.Thread(target=run_install, args=(body.get("iso_path", ""),),
                              daemon=True).start()
             return self._send(200, {"ok": True})
@@ -2874,50 +2997,56 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 CONFIG["ui_theme"] = theme
                 save_config()
             return self._send(200, {"ok": True, "theme": CONFIG.get("ui_theme", "system")})
+        if path == "/api/ui-language":
+            language = body.get("language")
+            if language in ("en", "es"):
+                CONFIG["ui_language"] = language
+                save_config()
+            return self._send(200, {"ok": True, "language": CONFIG.get("ui_language", "en")})
         if path == "/api/regen-art":
             threading.Thread(target=generate_art, kwargs={"force": True}, daemon=True).start()
             return self._send(200, {"ok": True})
         if path == "/api/backup-saves":
             ok, msg = backup_saves()
-            return self._send(200, {"ok": ok, "msg": msg})
+            return self._send_api(200, {"ok": ok, "msg": msg})
         if path == "/api/restore-saves":
             ok, msg = restore_saves(body.get("name", ""))
-            return self._send(200, {"ok": ok, "msg": msg})
+            return self._send_api(200, {"ok": ok, "msg": msg})
         if path == "/api/add-to-steam":
             ok, msg = add_to_steam()
-            return self._send(200, {"ok": ok, "msg": msg})
+            return self._send_api(200, {"ok": ok, "msg": msg})
         if path == "/api/patch":
             if body.get("id") == "cutscene_skip":
                 if not isinstance(body.get("enable"), bool):
-                    return self._send(400, {"ok": False, "msg": "Choose On or Off."})
+                    return self._send_api(400, {"ok": False, "msg": "Choose On or Off."})
                 if game_running_pids():
-                    return self._send(409, {"ok": False, "msg": "Close the game before changing patches."})
+                    return self._send_api(409, {"ok": False, "msg": "Close the game before changing patches."})
                 write_settings({"cutscene_skip": body["enable"]})
-                return self._send(200, {"ok": True, "msg": "Cutscene skipping updated."})
+                return self._send_api(200, {"ok": True, "msg": "Cutscene skipping updated."})
             if body.get("id") == "skip_intro":
                 ok, msg = patch_skip_intro(bool(body.get("enable")))
-                return self._send(200, {"ok": ok, "msg": msg})
+                return self._send_api(200, {"ok": ok, "msg": msg})
             if body.get("id") == "start_episode":
                 ok, msg = set_start_episode(str(body.get("value", "")))
-                return self._send(200, {"ok": ok, "msg": msg})
-            return self._send(404, {"ok": False, "msg": "unknown patch"})
+                return self._send_api(200, {"ok": ok, "msg": msg})
+            return self._send_api(404, {"ok": False, "msg": "unknown patch"})
         if path == "/api/diagnostics":
             return self._send(200, {"ok": True,
                                     "enabled": set_diagnostics(body.get("enable"))})
         if path == "/api/capture":
             ok, msg = set_capture(bool(body.get("enable")))
-            return self._send(200, {"ok": ok, "msg": msg, "armed": capture_armed()})
+            return self._send_api(200, {"ok": ok, "msg": msg, "armed": capture_armed()})
         if path == "/api/support-bundle":
             ok, msg = create_support_bundle()
-            return self._send(200, {"ok": ok, "msg": msg})
+            return self._send_api(200, {"ok": ok, "msg": msg})
         if path == "/api/check-updates":
             threading.Thread(target=check_updates, daemon=True).start()
             return self._send(200, {"ok": True})
         if path == "/api/apply-update":
             if update_state.get("applying"):
-                return self._send(409, {"ok": False, "msg": "Update already in progress."})
+                return self._send_api(409, {"ok": False, "msg": "Update already in progress."})
             threading.Thread(target=apply_update, daemon=True).start()
-            return self._send(200, {"ok": True, "msg": "Update started."})
+            return self._send_api(200, {"ok": True, "msg": "Update started."})
         return self._send(404, {"error": "not found"})
 
 

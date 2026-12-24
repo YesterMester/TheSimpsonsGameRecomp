@@ -17,6 +17,13 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
 namespace rex::chrono {
 
 uint64_t Clock::host_tick_frequency_platform() {
+#if REX_PLATFORM_MAC
+  // host_tick_count_platform() returns nanoseconds from clock_gettime(CLOCK_MONOTONIC_RAW).
+  // On Apple Silicon, clock_getres() reports the 24 MHz Mach timebase step (~42 ns),
+  // not the 1 ns unit of tp.tv_nsec, so dividing 1e9 by res.tv_nsec under-reports
+  // the frequency by 42x and makes the guest clock run 42x too fast.
+  return 1000000000ull;
+#else
   timespec res;
   int error = clock_getres(CLOCK_MONOTONIC_RAW, &res);
   assert_zero(error);
@@ -24,6 +31,7 @@ uint64_t Clock::host_tick_frequency_platform() {
 
   // Convert nano seconds to hertz. Resolution is 1ns on most systems.
   return 1000000000ull / res.tv_nsec;
+#endif
 }
 
 uint64_t Clock::host_tick_count_platform() {

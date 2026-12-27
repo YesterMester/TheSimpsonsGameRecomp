@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <forward_list>
+#include <thread>
 
 #include <disruptorplus/spin_wait_strategy.hpp>
 #include <disruptorplus/blocking_wait_strategy.hpp>
@@ -83,23 +84,19 @@ class TimerQueue {
         claim_strategy_(kWaitCount, wait_strategy_),
         consumed_(wait_strategy_) {
     claim_strategy_.add_claim_barrier(consumed_);
-    dispatch_thread_ =
-        std::jthread([this](std::stop_token stop_token) { TimerThreadMain(stop_token); });
+    dispatch_thread_ = std::thread([this] { TimerThreadMain(); });
   }
 
   ~TimerQueue() {
-    dispatch_thread_.request_stop();
-
-    // Kick dispatch thread to check stop token
-    auto wait_item = std::make_shared<WaitItem>(nullptr, nullptr, this, clock::time_point::min(),
-                                                clock::duration::zero());
-    wait_item->Disarm();
-    QueueTimer(std::move(wait_item));
-
-    // std::jthread auto-joins on destruction
+    // Publish an empty slot to wake the consumer and stop it. The consumer
+    // stays active until this slot arrives, even when the producer ring is full.
+    auto sequence = claim_strategy_.claim_one();
+    buffer_[sequence].reset();
+    claim_strategy_.publish(sequence);
+    dispatch_thread_.join();
   }
 
-  void TimerThreadMain(std::stop_token stop_token) {
+  void TimerThreadMain() {
     dp::sequence_t next_sequence = 0;
     const auto comp = [](const std::shared_ptr<WaitItem>& left,
                          const std::shared_ptr<WaitItem>& right) {
@@ -108,7 +105,7 @@ class TimerQueue {
 
     set_current_thread_name("rex::thread::TimerQueue");
 
-    while (!stop_token.stop_requested()) {
+    for (;;) {
       {
         // Consume new wait items and add them to sorted wait queue (a capped
         // wait while there is no timer, as some standard libraries mishandle
@@ -122,7 +119,11 @@ class TimerQueue {
         if (available != next_sequence - 1) {
           std::forward_list<std::shared_ptr<WaitItem>> wait_items;
           do {
-            wait_items.push_front(std::move(buffer_[next_sequence]));
+            auto item = std::move(buffer_[next_sequence]);
+            if (!item) {
+              return;
+            }
+            wait_items.push_front(std::move(item));
           } while (next_sequence++ != available);
 
           consumed_.publish(available);
@@ -186,7 +187,7 @@ class TimerQueue {
     return wait_item_weak;
   }
 
-  std::jthread::id dispatch_thread_id() const { return dispatch_thread_.get_id(); }
+  std::thread::id dispatch_thread_id() const { return dispatch_thread_.get_id(); }
 
   // Debugging (REX_TIMER_STATS): callbacks per second, split into the 1 ms
   // timestamp timer and everything else, and how late they run.
@@ -229,7 +230,7 @@ class TimerQueue {
   // This is a _sorted_ (ascending due_) list of active timers managed by a
   // dedicated thread
   std::forward_list<std::shared_ptr<WaitItem>> wait_queue_;
-  std::jthread dispatch_thread_;
+  std::thread dispatch_thread_;
 };
 
 rex::thread::TimerQueue timer_queue_;

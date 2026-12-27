@@ -105,6 +105,27 @@ class LauncherPatches(unittest.TestCase):
             self.assertTrue(self.app.extractor_environment()["PATH"].startswith(str(runtime)))
             self.assertEqual(self.app.external_environment()["PATH"], "original")
 
+    def test_windows_play_reports_an_old_visual_cpp_redistributable(self):
+        root = self.app.GAMEDATA
+        (root / "default.xex").touch()
+        (root / "movies").mkdir()
+
+        def load_dll(name):
+            if name == "msvcp140_atomic_wait.dll":
+                raise OSError("DLL not found")
+
+        with mock.patch.object(self.app, "PLAT", "Windows"), \
+                mock.patch.object(self.app, "game_proc", None), \
+                mock.patch.object(self.app, "game_running_pids", return_value=[]), \
+                mock.patch.object(self.app, "retire_instant_popin_patch"), \
+                mock.patch.object(ctypes, "WinDLL", side_effect=load_dll, create=True), \
+                mock.patch.object(self.app.subprocess, "Popen") as start:
+            okay, message = self.app.launch_game()
+            self.assertFalse(okay)
+            self.assertIn("msvcp140_atomic_wait.dll", message)
+            self.assertIn("vc_redist.x64.exe", message)
+            start.assert_not_called()
+
     def test_experimental_renderer_requires_the_matching_revision_and_isolates_progress(self):
         root = self.app.GAMEDATA
         (root / "default.xex").touch()

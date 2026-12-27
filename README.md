@@ -231,7 +231,7 @@ drivers, Android devices and the remaining creator acceptance projects need sepa
    data.
 5. Press **Play**.
 
-If Windows reports a missing `MSVCP140.dll` or `VCRUNTIME140.dll`, install the
+If Windows reports a missing `MSVCP140.dll`, `MSVCP140_ATOMIC_WAIT.dll` or `VCRUNTIME140.dll`, install the latest
 [Microsoft Visual C++ Redistributable for x64](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
 
 **Android (preview):** on an ARM64 phone with Android 10 or newer and Vulkan 1.1, download

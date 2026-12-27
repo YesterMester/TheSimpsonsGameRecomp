@@ -2794,20 +2794,18 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None, exper
                            f"{GAMEDATA}. Re-run the install from your ISO in the "
                            "Install tab.")
         if PLAT == "Windows":
-            # The game exe links the Microsoft C++ runtime. Without it, Windows
-            # kills the process at startup with the famously unhelpful
-            # 0xc0000142 dialog - catch that here and say what to install.
+            # Check the redistributable DLLs imported by simpsons.exe and rexruntimerd.dll.
             import ctypes
             missing = []
-            for dll in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"):
+            for dll in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
+                        "msvcp140_atomic_wait.dll"):
                 try:
                     ctypes.WinDLL(dll)
                 except OSError:
                     missing.append(dll)
             if missing:
                 return False, ("Windows is missing the Microsoft Visual C++ runtime "
-                               f"({', '.join(missing)}), so the game would fail to start "
-                               "with error 0xc0000142. Install the x64 redistributable from "
+                               f"({', '.join(missing)}). Install the latest x64 redistributable from "
                                "https://aka.ms/vs/17/release/vc_redist.x64.exe and press "
                                "Play again.")
         if experimental_renderer:

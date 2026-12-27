@@ -27,6 +27,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -82,8 +83,14 @@ final class AppUpdater {
                     available = false;
                     message = tag + " is out, but it has no Android download yet. You have v" + current + ".";
                 } else {
-                    apkUrl = apk.getString("browser_download_url");
-                    apkSize = apk.optLong("size");
+                    URL assetUrl = new URL(apk.getString("browser_download_url"));
+                    if (!isHttpsOn(assetUrl, "github.com")
+                            || !assetUrl.getPath().startsWith("/" + REPO + "/releases/download/")) {
+                        throw new IOException("The APK is outside the project's releases");
+                    }
+                    apkSize = apk.getLong("size");
+                    if (apkSize <= 0) throw new IOException("The APK size is invalid");
+                    apkUrl = assetUrl.toExternalForm();
                     available = true;
                     message = tag + " is available. You have v" + current + ".";
                 }
@@ -135,17 +142,47 @@ final class AppUpdater {
         return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
     }
 
+    private static boolean isHttpsOn(URL url, String host) {
+        return "https".equals(url.getProtocol()) && host.equalsIgnoreCase(url.getHost())
+                && url.getUserInfo() == null && (url.getPort() == -1 || url.getPort() == 443);
+    }
+
     private static HttpURLConnection open(String url) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-        connection.setRequestProperty("User-Agent", "TheSimpsonsGameRecomp-Android");
-        connection.setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream");
-        connection.setConnectTimeout(20000);
-        connection.setReadTimeout(30000);
-        connection.setInstanceFollowRedirects(true);
-        int code = connection.getResponseCode();
-        if (code == 404) throw new IOException("no release was found");
-        if (code != HttpURLConnection.HTTP_OK) throw new IOException("GitHub answered " + code);
-        return connection;
+        URL current = new URL(url);
+        if (!isHttpsOn(current, "api.github.com") && !isHttpsOn(current, "github.com")) {
+            throw new IOException("Invalid GitHub update URL");
+        }
+        for (int redirects = 0; redirects <= 3; redirects++) {
+            HttpsURLConnection connection = (HttpsURLConnection) current.openConnection();
+            connection.setRequestProperty("User-Agent", "TheSimpsonsGameRecomp-Android");
+            connection.setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream");
+            connection.setConnectTimeout(20000);
+            connection.setReadTimeout(30000);
+            connection.setInstanceFollowRedirects(false);
+            try {
+                int code = connection.getResponseCode();
+                if (code == HttpURLConnection.HTTP_OK) return connection;
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = connection.getHeaderField("Location");
+                    if (location == null) throw new IOException("GitHub returned an empty redirect");
+                    URL next = new URL(current, location);
+                    if (!isHttpsOn(current, "api.github.com")
+                            && (isHttpsOn(next, "release-assets.githubusercontent.com")
+                                || isHttpsOn(next, "objects.githubusercontent.com"))) {
+                        current = next;
+                        connection.disconnect();
+                        continue;
+                    }
+                    throw new IOException("GitHub redirected outside its release download servers");
+                }
+                if (code == 404) throw new IOException("no release was found");
+                throw new IOException("GitHub answered " + code);
+            } catch (IOException | RuntimeException error) {
+                connection.disconnect();
+                throw error;
+            }
+        }
+        throw new IOException("Too many GitHub release redirects");
     }
 
     private static String read(String url) throws IOException {
@@ -154,7 +191,7 @@ final class AppUpdater {
             byte[] buffer = new byte[16384];
             int count;
             while ((count = input.read(buffer)) != -1) {
-                if (output.size() > (4 << 20)) throw new IOException("The release information is too large");
+                if (output.size() + count > (4 << 20)) throw new IOException("The release information is too large");
                 output.write(buffer, 0, count);
             }
             return output.toString(StandardCharsets.UTF_8.name());
@@ -165,11 +202,14 @@ final class AppUpdater {
         HttpURLConnection connection = open(url);
         File partial = new File(destination.getParentFile(), destination.getName() + ".part");
         try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(partial)) {
-            long total = connection.getContentLengthLong() > 0 ? connection.getContentLengthLong() : apkSize, done = 0;
+            long total = apkSize, done = 0;
+            long advertised = connection.getContentLengthLong();
+            if (advertised >= 0 && advertised != total) throw new IOException("The APK size changed");
             byte[] buffer = new byte[256 * 1024];
             int count, shown = -1;
             while ((count = input.read(buffer)) != -1) {
                 if (Thread.currentThread().isInterrupted()) throw new IOException("cancelled");
+                if (count > total - done) throw new IOException("The download exceeded the APK size");
                 output.write(buffer, 0, count);
                 done += count;
                 int percent = total > 0 ? (int) (done * 100 / total) : -1;

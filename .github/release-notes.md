@@ -25,7 +25,7 @@ Graphics and camera controls are available in the desktop launcher and the in-ga
 
 - **Security.** Fixed bounds and integer-sizing issues in media parsing and other native code. The desktop launcher validates local requests and serves approved artwork and font files. The Android updater validates version fields. The Windows and Linux launchers continue to verify update certificates.
 - **Windows packaging.** The x64 and NoAVX2 builds use a pinned compiler and Windows image, check required runtime files, and ship the Direct3D 11 compatibility backend alongside Direct3D 12 and Vulkan.
-- **Android.** The release keeps the existing signing identity and verifies 16 KB native alignment. Vulkan pipeline and display changes also apply to the Android preview where supported.
+- **Android.** The release keeps the existing signing identity and verifies 16 KB alignment in the package. Gameplay currently requires a 4 KB memory-page kernel. Vulkan pipeline and display changes also apply to the Android preview where supported.
 - **Black streaks and missing surfaces on some NVIDIA cards**, such as the start line in Around the World in 80 Bites ([#46](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/46)) and the lava in Big Super Happy Fun Fun Game ([#55](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/55)). Painted markings on the ground, such as the runway lines in Medal of Homer, also stay in place at a distance. Tested with recorded frames, not on a GTX 10 card, so please report back if you have one.
 - **Controllers.** Pushing a stick smoothly always counts, and touching the mouse or keyboard no longer lets go of a held stick or trigger ([#44](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/44), [#51](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/51)).
 - **Blurry outlines at high resolutions** ([#63](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/63)). The grey blur around the ink lines, including the eyes, no longer grows with the render scale. Sharp outlines can be turned off; 1× looks the same as before.
@@ -50,7 +50,7 @@ Graphics and camera controls are available in the desktop launcher and the in-ga
 
 ### Known issues
 
-- The Windows build was tested through Proton on a Steam Deck, with Vulkan and Direct3D 12, but not on a Windows PC. Reports about sound, Direct3D 12 and display scaling are very welcome.
+- The Windows renderer has automated Direct3D 11 checks using the Windows software device. Physical Windows GPU, driver, and display-scaling coverage is still limited.
 - One player's game closed on the ice part of Big Super Happy Fun Fun Game with 0.0.6.5 ([#55](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/55)). The cause isn't known yet; if it happens again, a support bundle now shows where.
 - Widescreen has only been checked in part of the campaign, on Linux.
 - Above 30 FPS some scripted moments can still misbehave; switch to 30 if one does.

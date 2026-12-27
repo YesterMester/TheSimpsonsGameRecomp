@@ -52,11 +52,14 @@ public final class TouchEditorActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if ("https".equals(uri.getScheme()) && "touch.simpsons.local".equals(uri.getHost())
-                        && request.getMethod().equals("GET")) {
+                        && uri.getPort() == -1 && request.getMethod().equals("GET")) {
                     String path = uri.getPath();
                     try {
                         if ("/touch-editor.html".equals(path)) {
-                            return new WebResourceResponse("text/html", "UTF-8", getAssets().open("launcher/touch-editor.html"));
+                            String policy = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                                    + "font-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+                            return new WebResourceResponse("text/html", "UTF-8", 200, "OK",
+                                    Collections.singletonMap("Content-Security-Policy", policy), getAssets().open("launcher/touch-editor.html"));
                         }
                         if ("/fonts/LuckiestGuy-Regular.ttf".equals(path)) {
                             return new WebResourceResponse("font/ttf", null, getAssets().open("launcher/fonts/LuckiestGuy-Regular.ttf"));

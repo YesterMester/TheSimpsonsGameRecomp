@@ -13,13 +13,12 @@
 #include <string>
 #include <string_view>
 
-#include <d3dcompiler.h>
-
 #include <fmt/format.h>
 
 #include <rex/graphics/d3d11/command_processor.h>
 #include <rex/graphics/swap_post.h>
 #include <rex/logging.h>
+#include <rex/ui/d3d11/d3d11_api.h>
 
 #include "thirdparty/smaa/AreaTex.h"
 #include "thirdparty/smaa/SearchTex.h"

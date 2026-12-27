@@ -12,10 +12,9 @@
 #include <string>
 #include <string_view>
 
-#include <d3dcompiler.h>
-
 #include <rex/graphics/video_upscale.h>
 #include <rex/logging.h>
+#include <rex/ui/d3d11/d3d11_api.h>
 
 namespace rex::graphics::d3d11 {
 

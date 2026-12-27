@@ -91,7 +91,7 @@ static int pcm_dvd_parse_header(AVCodecContext *avctx, const uint8_t *header)
     /* get the number of channels */
     avctx->channels = 1 + (header[1] & 7);
     /* calculate the bitrate */
-    avctx->bit_rate = avctx->channels *
+    avctx->bit_rate = (int64_t)avctx->channels *
                       avctx->sample_rate *
                       avctx->bits_per_coded_sample;
 

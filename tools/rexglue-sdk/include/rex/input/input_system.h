@@ -69,6 +69,9 @@ class InputSystem : public system::IInputSystem {
   };
   struct Activity {
     X_INPUT_GAMEPAD previous{};
+    // Left stick, right stick and triggers when they last counted as used,
+    // or 0 since they were last released.
+    std::array<int, 6> used{};
     uint64_t order = 0;
   };
   std::vector<DeviceSource> GetSources();

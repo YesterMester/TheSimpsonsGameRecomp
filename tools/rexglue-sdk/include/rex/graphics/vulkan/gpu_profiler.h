@@ -34,6 +34,8 @@ class VulkanGpuProfiler {
     kTextureLoad,
     kNativeResolve,
     kSwap,
+    // Host passes the game doesn't have, such as story video upscaling.
+    kEnhancement,
     kOther,
     kCount,
   };

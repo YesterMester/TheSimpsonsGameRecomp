@@ -49,15 +49,19 @@
 #include <rex/graphics/pipeline/shader/shader.h>
 #include <rex/graphics/pipeline/shader/spirv_translator.h>
 #include <rex/graphics/registers.h>
+#include <rex/graphics/screen_filter.h>
 #include <rex/graphics/vulkan/command_processor.h>
 #include <rex/graphics/vulkan/pipeline_cache.h>
 #include <rex/graphics/vulkan/render_target_cache.h>
+#include <rex/graphics/swap_post.h>
 #include <rex/graphics/vulkan/shader.h>
 #include <rex/graphics/vulkan/shared_memory.h>
 #include <rex/graphics/xenos.h>
 #include <rex/kernel/xboxkrnl/video.h>
 #include <rex/types.h>
 #include <rex/memory/utils.h>
+#include <rex/system/user_module.h>
+#include <rex/system/xex_module.h>
 #include <rex/ui/flags.h>
 #include <rex/ui/vulkan/presenter.h>
 #include <rex/ui/vulkan/util.h>
@@ -71,25 +75,12 @@
 // Interval in frames for the consolidated "[native]" telemetry line; 0 is off.
 // 300 is a good value for a play session - roughly one line every five seconds
 // at 60 fps, cheap enough to leave on for a whole bug-report session.
-// Colour grading of the final image, after gamma (and FXAA): applied by the
-// FXAA pass, or a pass of its own without FXAA. Defaults leave it off.
-REXCVAR_DEFINE_DOUBLE(color_saturation, 1.0, "GPU",
-                      "Colour saturation of the final image (1 = original, 0 = greyscale)")
-    .range(0.0, 2.0)
-    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
-REXCVAR_DEFINE_DOUBLE(color_vibrance, 0.0, "GPU",
-                      "Extra saturation for muted colours, leaving vivid ones almost as they are "
-                      "(0 = off)")
-    .range(-1.0, 1.0)
-    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
-REXCVAR_DEFINE_DOUBLE(color_contrast, 1.0, "GPU",
-                      "Contrast of the final image around mid-grey (1 = original)")
-    .range(0.5, 1.5)
-    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
-REXCVAR_DEFINE_DOUBLE(color_brightness, 0.0, "GPU",
-                      "Brightness added to the final image (0 = original)")
-    .range(-0.25, 0.25)
-    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+// Colour grading of the final image (swap_post.cpp, shared with the Direct3D
+// renderers): applied by the FXAA pass, or a pass of its own without FXAA.
+REXCVAR_DECLARE(double, color_saturation);
+REXCVAR_DECLARE(double, color_vibrance);
+REXCVAR_DECLARE(double, color_contrast);
+REXCVAR_DECLARE(double, color_brightness);
 
 // Smooth silhouettes for skinned meshes (the characters): their triangles are
 // curved as PN triangles from the world normals, more where the outline bends
@@ -441,10 +432,7 @@ constexpr TBuiltInResource kGlslangDefaultTBuiltInResource = {
     },
 };
 
-bool IsSwapColorGradeEnabled() {
-  return REXCVAR_GET(color_saturation) != 1.0 || REXCVAR_GET(color_vibrance) != 0.0 ||
-         REXCVAR_GET(color_contrast) != 1.0 || REXCVAR_GET(color_brightness) != 0.0;
-}
+bool IsSwapColorGradeEnabled() { return swap_post::IsColorGradeEnabled(); }
 
 // Inserts XeGrade (the colour grading settings, or nothing) into a swap
 // compute shader after its #version line.
@@ -814,9 +802,33 @@ void main() {
 )";
 }
 
+// Resolves the #include "name" of shaders compiled with an include source
+// (GL_GOOGLE_include_directive) against texts in memory.
+class GlslIncluder : public glslang::TShader::Includer {
+ public:
+  explicit GlslIncluder(const VulkanCommandProcessor::GlslIncludeSource& source)
+      : source_(source) {}
+  IncludeResult* includeLocal(const char* header_name, const char* includer_name,
+                              size_t inclusion_depth) override {
+    return includeSystem(header_name, includer_name, inclusion_depth);
+  }
+  IncludeResult* includeSystem(const char* header_name, const char*, size_t) override {
+    const std::string_view text = source_(header_name);
+    if (text.data() == nullptr) {
+      return nullptr;
+    }
+    return new IncludeResult(header_name, text.data(), text.size(), nullptr);
+  }
+  void releaseInclude(IncludeResult* result) override { delete result; }
+
+ private:
+  const VulkanCommandProcessor::GlslIncludeSource& source_;
+};
+
 bool CompileGlslToSpirvInternal(EShLanguage stage, std::string_view source,
                                 std::vector<uint32_t>& spirv_out, std::string& error_out,
-                                bool spirv_1_3 = false) {
+                                bool spirv_1_3 = false,
+                                const VulkanCommandProcessor::GlslIncludeSource* includes = nullptr) {
   static std::once_flag glslang_initialize_once;
   std::call_once(glslang_initialize_once, []() { glslang::InitializeProcess(); });
 
@@ -831,7 +843,14 @@ bool CompileGlslToSpirvInternal(EShLanguage stage, std::string_view source,
                       spirv_1_3 ? glslang::EShTargetSpv_1_3 : glslang::EShTargetSpv_1_0);
 
   EShMessages messages = EShMessages(EShMsgSpvRules | EShMsgVulkanRules);
-  if (!shader.parse(&kGlslangDefaultTBuiltInResource, 450, false, messages)) {
+  bool parsed;
+  if (includes) {
+    GlslIncluder includer(*includes);
+    parsed = shader.parse(&kGlslangDefaultTBuiltInResource, 450, false, messages, includer);
+  } else {
+    parsed = shader.parse(&kGlslangDefaultTBuiltInResource, 450, false, messages);
+  }
+  if (!parsed) {
     error_out = "glslang shader parse failed";
     if (const char* shader_log = shader.getInfoLog();
         shader_log != nullptr && shader_log[0] != '\0') {
@@ -871,6 +890,11 @@ bool CompileGlslToSpirvInternal(EShLanguage stage, std::string_view source,
 }
 
 }  // namespace
+
+// For swap_smaa.cpp.
+std::string SwapColorGradeSource(std::string source) {
+  return WithSwapColorGrade(std::move(source));
+}
 
 // Generated with `xb buildshaders`.
 namespace shaders {
@@ -958,7 +982,15 @@ void VulkanCommandProcessor::InvalidateGpuMemory() {
 void VulkanCommandProcessor::InitializeShaderStorage(const std::filesystem::path& cache_root,
                                                      uint32_t title_id, bool blocking) {
   CommandProcessor::InitializeShaderStorage(cache_root, title_id, blocking);
-  pipeline_cache_->InitializeShaderStorage(cache_root, title_id, blocking);
+  std::span<const uint8_t> executable;
+  if (kernel_state_ && kernel_state_->title_id() == title_id) {
+    auto module = kernel_state_->GetExecutableModule();
+    if (auto* xex = module ? module->xex_module() : nullptr) {
+      executable = {kernel_state_->memory()->virtual_membase() + xex->base_address(),
+                    xex->image_size()};
+    }
+  }
+  pipeline_cache_->InitializeShaderStorage(cache_root, title_id, blocking, executable);
 }
 
 void VulkanCommandProcessor::TracePlaybackWroteMemory(uint32_t base_ptr, uint32_t length) {
@@ -1076,7 +1108,8 @@ std::string VulkanCommandProcessor::GetWindowTitleText() const {
 bool VulkanCommandProcessor::CompileGlslToSpirv(VkShaderStageFlagBits stage,
                                                 std::string_view source,
                                                 std::vector<uint32_t>& spirv_out,
-                                                std::string& error_out, bool spirv_1_3) const {
+                                                std::string& error_out, bool spirv_1_3,
+                                                const GlslIncludeSource* includes) const {
   EShLanguage glslang_stage;
   switch (stage) {
     case VK_SHADER_STAGE_VERTEX_BIT:
@@ -1101,7 +1134,8 @@ bool VulkanCommandProcessor::CompileGlslToSpirv(VkShaderStageFlagBits stage,
       error_out = fmt::format("Unsupported Vulkan shader stage mask {}", uint32_t(stage));
       return false;
   }
-  return CompileGlslToSpirvInternal(glslang_stage, source, spirv_out, error_out, spirv_1_3);
+  return CompileGlslToSpirvInternal(glslang_stage, source, spirv_out, error_out, spirv_1_3,
+                                    includes);
 }
 
 bool VulkanCommandProcessor::SetupContext() {
@@ -2294,6 +2328,7 @@ bool VulkanCommandProcessor::SetupContext() {
 
   occlusion_query_resources_available_ = InitializeOcclusionQueryResources();
   gpu_profiler_.Initialize(vulkan_device, kMaxFramesInFlight);
+  InitializeVideoUpscale();
 
   // Just not to expose uninitialized memory.
   std::memset(&system_constants_, 0, sizeof(system_constants_));
@@ -2361,6 +2396,9 @@ void VulkanCommandProcessor::ShutdownContext() {
                                            swap_framebuffer.framebuffer);
   }
   DestroySwapFxaaSourceImage();
+  DestroySwapSmaa();
+  DestroyScreenFilter();
+  DestroyVideoUpscale();
 
   ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyPipeline, device,
                                          swap_fxaa_extreme_pipeline_);
@@ -2995,9 +3033,13 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
         // The FXAA pass also grades the colours; without FXAA, grading has a
         // pass of its own with the same interface. use_fxaa is whether either
         // pass runs.
+        // SMAA reads the same gamma-corrected source image as FXAA and falls
+        // back to FXAA if it can't be set up.
+        bool smaa_effect = swap_post_effect == SwapPostEffect::kSmaa;
         bool fxaa_effect = swap_post_effect == SwapPostEffect::kFxaa ||
                            swap_post_effect == SwapPostEffect::kFxaaExtreme;
-        bool use_fxaa = fxaa_effect || swap_color_grade_pipeline_ != VK_NULL_HANDLE;
+        bool use_fxaa =
+            fxaa_effect || smaa_effect || swap_color_grade_pipeline_ != VK_NULL_HANDLE;
 
         // This is according to D3D::InitializePresentationParameters from a
         // game executable, which initializes the 256-entry table gamma ramp for
@@ -3034,6 +3076,17 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
         VkPipeline swap_apply_gamma_compute_pipeline =
             select_swap_apply_gamma_compute_pipeline(use_pwl_gamma_ramp, use_fxaa);
 
+        if (smaa_effect && (!EnsureSwapSmaa() ||
+                            !EnsureSwapSmaaImages(guest_output_width, guest_output_height))) {
+          static bool smaa_unavailable_logged = false;
+          if (!smaa_unavailable_logged) {
+            REXGPU_WARN("SMAA is unavailable, using FXAA instead");
+            smaa_unavailable_logged = true;
+          }
+          // The FXAA pass below then runs at its normal quality.
+          smaa_effect = false;
+          fxaa_effect = true;
+        }
         if (use_fxaa) {
           if (swap_apply_gamma_compute_pipeline == VK_NULL_HANDLE ||
               (fxaa_effect && (swap_fxaa_pipeline_ == VK_NULL_HANDLE ||
@@ -3263,63 +3316,77 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
             swap_fxaa_source_layout_ = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
             swap_fxaa_source_image_submission_ = GetCurrentSubmission();
 
-            VkDescriptorSet swap_descriptor_fxaa_source =
-                swap_descriptors_fxaa_source_[swap_frame_index];
-            VkDescriptorImageInfo swap_descriptor_fxaa_source_image_info;
-            swap_descriptor_fxaa_source_image_info.sampler = swap_sampler_linear_clamp_;
-            swap_descriptor_fxaa_source_image_info.imageView = swap_fxaa_source_image_view_;
-            swap_descriptor_fxaa_source_image_info.imageLayout =
-                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-            VkWriteDescriptorSet swap_descriptor_fxaa_source_write;
-            swap_descriptor_fxaa_source_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-            swap_descriptor_fxaa_source_write.pNext = nullptr;
-            swap_descriptor_fxaa_source_write.dstSet = swap_descriptor_fxaa_source;
-            swap_descriptor_fxaa_source_write.dstBinding = 0;
-            swap_descriptor_fxaa_source_write.dstArrayElement = 0;
-            swap_descriptor_fxaa_source_write.descriptorCount = 1;
-            swap_descriptor_fxaa_source_write.descriptorType =
-                VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            swap_descriptor_fxaa_source_write.pImageInfo = &swap_descriptor_fxaa_source_image_info;
-            swap_descriptor_fxaa_source_write.pBufferInfo = nullptr;
-            swap_descriptor_fxaa_source_write.pTexelBufferView = nullptr;
-            dfn.vkUpdateDescriptorSets(device, 1, &swap_descriptor_fxaa_source_write, 0, nullptr);
+            if (smaa_effect) {
+              RecordSwapSmaa(swap_fxaa_source_image_view_, vulkan_context.image_view(),
+                             guest_output_width, guest_output_height, swap_frame_index);
+            } else {
+              VkDescriptorSet swap_descriptor_fxaa_source =
+                  swap_descriptors_fxaa_source_[swap_frame_index];
+              VkDescriptorImageInfo swap_descriptor_fxaa_source_image_info;
+              swap_descriptor_fxaa_source_image_info.sampler = swap_sampler_linear_clamp_;
+              swap_descriptor_fxaa_source_image_info.imageView = swap_fxaa_source_image_view_;
+              swap_descriptor_fxaa_source_image_info.imageLayout =
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+              VkWriteDescriptorSet swap_descriptor_fxaa_source_write;
+              swap_descriptor_fxaa_source_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+              swap_descriptor_fxaa_source_write.pNext = nullptr;
+              swap_descriptor_fxaa_source_write.dstSet = swap_descriptor_fxaa_source;
+              swap_descriptor_fxaa_source_write.dstBinding = 0;
+              swap_descriptor_fxaa_source_write.dstArrayElement = 0;
+              swap_descriptor_fxaa_source_write.descriptorCount = 1;
+              swap_descriptor_fxaa_source_write.descriptorType =
+                  VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+              swap_descriptor_fxaa_source_write.pImageInfo = &swap_descriptor_fxaa_source_image_info;
+              swap_descriptor_fxaa_source_write.pBufferInfo = nullptr;
+              swap_descriptor_fxaa_source_write.pTexelBufferView = nullptr;
+              dfn.vkUpdateDescriptorSets(device, 1, &swap_descriptor_fxaa_source_write, 0, nullptr);
 
-            VkDescriptorSet swap_descriptor_fxaa_destination_storage =
-                swap_descriptors_fxaa_destination_storage_[swap_frame_index];
-            VkDescriptorImageInfo swap_descriptor_fxaa_destination_storage_image_info;
-            swap_descriptor_fxaa_destination_storage_image_info.sampler = VK_NULL_HANDLE;
-            swap_descriptor_fxaa_destination_storage_image_info.imageView =
-                vulkan_context.image_view();
-            swap_descriptor_fxaa_destination_storage_image_info.imageLayout =
-                VK_IMAGE_LAYOUT_GENERAL;
-            VkWriteDescriptorSet swap_descriptor_fxaa_destination_storage_write =
-                swap_descriptor_destination_storage_write;
-            swap_descriptor_fxaa_destination_storage_write.dstSet =
-                swap_descriptor_fxaa_destination_storage;
-            swap_descriptor_fxaa_destination_storage_write.pImageInfo =
-                &swap_descriptor_fxaa_destination_storage_image_info;
-            dfn.vkUpdateDescriptorSets(device, 1, &swap_descriptor_fxaa_destination_storage_write,
-                                       0, nullptr);
+              VkDescriptorSet swap_descriptor_fxaa_destination_storage =
+                  swap_descriptors_fxaa_destination_storage_[swap_frame_index];
+              VkDescriptorImageInfo swap_descriptor_fxaa_destination_storage_image_info;
+              swap_descriptor_fxaa_destination_storage_image_info.sampler = VK_NULL_HANDLE;
+              swap_descriptor_fxaa_destination_storage_image_info.imageView =
+                  vulkan_context.image_view();
+              swap_descriptor_fxaa_destination_storage_image_info.imageLayout =
+                  VK_IMAGE_LAYOUT_GENERAL;
+              VkWriteDescriptorSet swap_descriptor_fxaa_destination_storage_write =
+                  swap_descriptor_destination_storage_write;
+              swap_descriptor_fxaa_destination_storage_write.dstSet =
+                  swap_descriptor_fxaa_destination_storage;
+              swap_descriptor_fxaa_destination_storage_write.pImageInfo =
+                  &swap_descriptor_fxaa_destination_storage_image_info;
+              dfn.vkUpdateDescriptorSets(device, 1, &swap_descriptor_fxaa_destination_storage_write,
+                                         0, nullptr);
 
-            std::array<VkDescriptorSet, kSwapFxaaDescriptorSetCount> swap_fxaa_descriptor_sets{};
-            swap_fxaa_descriptor_sets[kSwapFxaaDescriptorSetSource] = swap_descriptor_fxaa_source;
-            swap_fxaa_descriptor_sets[kSwapFxaaDescriptorSetDestination] =
-                swap_descriptor_fxaa_destination_storage;
-            deferred_command_buffer_.CmdVkBindDescriptorSets(
-                VK_PIPELINE_BIND_POINT_COMPUTE, swap_fxaa_pipeline_layout_, 0,
-                uint32_t(swap_fxaa_descriptor_sets.size()), swap_fxaa_descriptor_sets.data(), 0,
-                nullptr);
-            SwapFxaaConstants swap_fxaa_constants = {
-                {guest_output_width, guest_output_height},
-                {1.0f / float(guest_output_width), 1.0f / float(guest_output_height)}};
-            deferred_command_buffer_.CmdVkPushConstants(
-                swap_fxaa_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                sizeof(swap_fxaa_constants), &swap_fxaa_constants);
-            BindExternalComputePipeline(!fxaa_effect ? swap_color_grade_pipeline_
-                                        : swap_post_effect == SwapPostEffect::kFxaaExtreme
-                                            ? swap_fxaa_extreme_pipeline_
-                                            : swap_fxaa_pipeline_);
-            deferred_command_buffer_.CmdVkDispatch(group_count_x, group_count_y, 1);
+              std::array<VkDescriptorSet, kSwapFxaaDescriptorSetCount> swap_fxaa_descriptor_sets{};
+              swap_fxaa_descriptor_sets[kSwapFxaaDescriptorSetSource] = swap_descriptor_fxaa_source;
+              swap_fxaa_descriptor_sets[kSwapFxaaDescriptorSetDestination] =
+                  swap_descriptor_fxaa_destination_storage;
+              deferred_command_buffer_.CmdVkBindDescriptorSets(
+                  VK_PIPELINE_BIND_POINT_COMPUTE, swap_fxaa_pipeline_layout_, 0,
+                  uint32_t(swap_fxaa_descriptor_sets.size()), swap_fxaa_descriptor_sets.data(), 0,
+                  nullptr);
+              SwapFxaaConstants swap_fxaa_constants = {
+                  {guest_output_width, guest_output_height},
+                  {1.0f / float(guest_output_width), 1.0f / float(guest_output_height)}};
+              deferred_command_buffer_.CmdVkPushConstants(
+                  swap_fxaa_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                  sizeof(swap_fxaa_constants), &swap_fxaa_constants);
+              BindExternalComputePipeline(!fxaa_effect ? swap_color_grade_pipeline_
+                                          : swap_post_effect == SwapPostEffect::kFxaaExtreme
+                                              ? swap_fxaa_extreme_pipeline_
+                                              : swap_fxaa_pipeline_);
+              deferred_command_buffer_.CmdVkDispatch(group_count_x, group_count_y, 1);
+            }
+          }
+
+          // A screen filter (screen_filter.h, the game's photo mode) on the
+          // finished picture.
+          if (const uint32_t screen_filter = rex_graphics_get_screen_filter();
+              screen_filter && EnsureScreenFilter()) {
+            RecordScreenFilter(vulkan_context.image(), vulkan_context.image_view(),
+                               guest_output_width, guest_output_height, swap_frame_index,
+                               screen_filter);
           }
 
           // Insert the release barrier.
@@ -5477,7 +5544,12 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
     rex::perf::ScopedCounterTimer texture_timer(rex::perf::CounterId::kCpTextureRequestUs);
     texture_cache_->RequestTextures(used_texture_mask);
   }
-
+  // Story videos: their luma plane upscaled for the draw (video_upscale.cpp),
+  // outside the render pass.
+  video_upscale_fetch_constant_ = UINT32_MAX;
+  if (pixel_shader) {
+    PrepareVideoUpscale(*vertex_shader, *pixel_shader, normalized_depth_control);
+  }
   const VulkanPipelineCache::PipelineLayoutProvider* pipeline_layout_provider;
   // Set up the render targets - this may perform dispatches and draws.
   if (!render_target_cache_->Update(is_rasterization_done, normalized_depth_control,
@@ -5619,6 +5691,10 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type, uint32_t 
       normalized_depth_control,
       host_render_targets_used && render_target_cache_->depth_float24_convert_in_pixel_shader(),
       host_render_targets_used, pixel_shader && pixel_shader->writes_depth(), viewport_info);
+  if (host_render_targets_used) {
+    draw_util::ApplyHostDepthOffset(regs, primitive_polygonal, normalized_depth_control,
+                                    normalized_color_mask, viewport_info);
+  }
 
   // Update dynamic graphics pipeline state.
   UpdateDynamicState(viewport_info, primitive_polygonal, normalized_depth_control);
@@ -7838,14 +7914,11 @@ void VulkanCommandProcessor::UpdateDynamicState(const draw_util::ViewportInfo& v
   SetScissor(scissor_rect);
 
   if (render_target_cache_->GetPath() == RenderTargetCache::Path::kHostRenderTargets) {
-    // Depth bias.
+    // Depth bias. ApplyHostDepthOffset has already added the constant part.
     float depth_bias_constant_factor, depth_bias_slope_factor;
     draw_util::GetPreferredFacePolygonOffset(regs, primitive_polygonal, depth_bias_slope_factor,
                                              depth_bias_constant_factor);
-    depth_bias_constant_factor *=
-        regs.Get<reg::RB_DEPTH_INFO>().depth_format == xenos::DepthRenderTargetFormat::kD24S8
-            ? draw_util::kD3D10PolygonOffsetFactorUnorm24
-            : draw_util::kD3D10PolygonOffsetFactorFloat24;
+    depth_bias_constant_factor = 0.0f;
     // With non-square resolution scaling, make sure the worst-case impact is
     // reverted (slope only along the scaled axis), thus max. More bias is
     // better than less bias, because less bias means Z fighting with the
@@ -8925,9 +8998,12 @@ bool VulkanCommandProcessor::UpdateBindings(const VulkanShader* vertex_shader,
   if (write_pixel_textures && texture_count_pixel) {
     for (const VulkanShader::TextureBinding& texture_binding : *textures_pixel) {
       VkDescriptorImageInfo& descriptor_image_info = descriptor_write_image_info_.emplace_back();
-      descriptor_image_info.imageView = texture_cache_->GetActiveBindingOrNullImageView(
-          texture_binding.fetch_constant, texture_binding.dimension,
-          bool(texture_binding.is_signed));
+      descriptor_image_info.imageView =
+          texture_binding.fetch_constant == video_upscale_fetch_constant_
+              ? video_upscale_output_.array_view
+              : texture_cache_->GetActiveBindingOrNullImageView(texture_binding.fetch_constant,
+                                                                texture_binding.dimension,
+                                                                bool(texture_binding.is_signed));
       descriptor_image_info.imageLayout = descriptor_image_info.imageView != VK_NULL_HANDLE
                                               ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
                                               : VK_IMAGE_LAYOUT_UNDEFINED;

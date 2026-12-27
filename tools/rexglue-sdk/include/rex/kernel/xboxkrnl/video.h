@@ -32,3 +32,9 @@ void RegisterVideoExports(rex::runtime::ExportResolver* export_resolver,
                           system::KernelState* kernel_state);
 
 }  // namespace rex::kernel::xboxkrnl
+
+// The display mode the guest sees (XGetVideoMode, VdQueryVideoMode, the
+// display information) and the presenter's guest aspect, instead of the
+// configured video_mode_width/height. A game's widescreen support sets it to
+// the raster it renders; 0x0 returns to the configured mode.
+extern "C" void rex_video_set_mode_override(uint32_t width, uint32_t height);

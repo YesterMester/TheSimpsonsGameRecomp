@@ -65,7 +65,7 @@ int ff_pcm_read_seek(AVFormatContext *s,
     block_align = st->codecpar->block_align ? st->codecpar->block_align :
         (av_get_bits_per_sample(st->codecpar->codec_id) * st->codecpar->channels) >> 3;
     byte_rate = st->codecpar->bit_rate ? st->codecpar->bit_rate >> 3 :
-        block_align * st->codecpar->sample_rate;
+        (int64_t)block_align * st->codecpar->sample_rate;
 
     if (block_align <= 0 || byte_rate <= 0)
         return -1;

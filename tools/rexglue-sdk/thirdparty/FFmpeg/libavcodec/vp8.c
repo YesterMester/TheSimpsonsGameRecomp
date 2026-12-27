@@ -219,7 +219,7 @@ int update_dimensions(VP8Context *s, int width, int height, int is_vp7)
                                                sizeof(*s->macroblocks));
         s->intra4x4_pred_mode_top = av_mallocz(s->mb_width * 4);
     } else // Sliced threading
-        s->macroblocks_base = av_mallocz((s->mb_width + 2) * (s->mb_height + 2) *
+        s->macroblocks_base = av_mallocz((size_t)(s->mb_width + 2) * (s->mb_height + 2) *
                                          sizeof(*s->macroblocks));
     s->top_nnz     = av_mallocz(s->mb_width * sizeof(*s->top_nnz));
     s->top_border  = av_mallocz((s->mb_width + 1) * sizeof(*s->top_border));

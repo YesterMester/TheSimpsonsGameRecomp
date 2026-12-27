@@ -481,9 +481,9 @@ static int decode_frame(AVCodecContext *avctx,
     // Unfortunately, the encoder produced invalid files, so attempt
     // to detect it
     need_align = FFALIGN(stride, 4);
-    if (need_align*avctx->height + (int64_t)offset > avpkt->size) {
+    if ((int64_t)need_align*avctx->height + (int64_t)offset > avpkt->size) {
         // Alignment seems unappliable, try without
-        if (stride*avctx->height + (int64_t)offset > avpkt->size) {
+        if ((int64_t)stride*avctx->height + (int64_t)offset > avpkt->size) {
             av_log(avctx, AV_LOG_ERROR, "Overread buffer. Invalid header?\n");
             return AVERROR_INVALIDDATA;
         } else {

@@ -131,7 +131,7 @@ static int unsharp_opencl_make_filter_params(AVFilterContext *avctx)
         }
         size_x = (int)ceil(diam_x) | 1;
         size_y = (int)ceil(diam_y) | 1;
-        matrix_bytes = size_x * size_y * sizeof(float);
+        matrix_bytes = (size_t)size_x * size_y * sizeof(float);
 
         matrix = av_malloc(matrix_bytes);
         if (!matrix) {

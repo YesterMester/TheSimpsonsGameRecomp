@@ -91,6 +91,22 @@ class VulkanTextureCache final : public TextureCache {
   VkImageView GetActiveBindingOrNullImageView(uint32_t fetch_constant_index,
                                               xenos::FetchOpDimension dimension, bool is_signed);
 
+  // A single-layer 2D texture bound for the current draw (valid after
+  // RequestTextures), for host processing of its contents before the draw
+  // (video_upscale.cpp). The image stays in the guest shader sampled usage.
+  struct ActiveTexture2D {
+    VkImage image;
+    // The unsigned 2D array view guest shaders sample, with the binding's
+    // swizzle.
+    VkImageView view;
+    uint32_t width;
+    uint32_t height;
+    xenos::TextureFormat format;
+    uint32_t host_swizzle;
+    bool scaled_resolve;
+  };
+  bool GetActiveTexture2D(uint32_t fetch_constant_index, ActiveTexture2D& out) const;
+
   SamplerParameters GetSamplerParameters(const VulkanShader::SamplerBinding& binding) const;
 
   // Must be called for every used sampler at least once in a single submission,

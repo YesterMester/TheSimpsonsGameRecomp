@@ -139,6 +139,7 @@ void RecordClock(const uint8_t* base, uint32_t clock, uint64_t now, bool fractio
 REX_FUNC(sub_82690D60) {
   if (!FractionalVblanks()) {
     g_clock = 0;
+    g_vblank_fraction = 0.0;
     const uint32_t clock = ctx.r3.u32;
     __imp__sub_82690D60(ctx, base);
     if (REXCVAR_GET(physics_log)) {
@@ -147,6 +148,10 @@ REX_FUNC(sub_82690D60) {
     return;
   }
   const uint32_t clock = ctx.r3.u32;
+  // A new level can install its clock before the first running frame.
+  if (clock != g_clock) {
+    g_vblank_fraction = 0.0;
+  }
   // The tick count the game keeps in the clock, for the whole-vblank path.
   sub_8270CE10(ctx, base);
   const uint32_t ticks = ctx.r3.u32;

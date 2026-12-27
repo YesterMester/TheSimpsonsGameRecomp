@@ -137,7 +137,7 @@ static int RENAME(encode_rgb_frame)(FFV1Context *s, const uint8_t *src[4],
 
     s->run_index = 0;
 
-    memset(RENAME(s->sample_buffer), 0, ring_size * MAX_PLANES *
+    memset(RENAME(s->sample_buffer), 0, (size_t)ring_size * MAX_PLANES *
            (w + 6) * sizeof(*RENAME(s->sample_buffer)));
 
     for (y = 0; y < h; y++) {

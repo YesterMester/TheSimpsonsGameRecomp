@@ -554,9 +554,9 @@ static av_cold int svq1_encode_init(AVCodecContext *avctx)
                                         2 * 16 * 2 * sizeof(uint8_t));
     s->m.me.map            = av_mallocz(ME_MAP_SIZE * sizeof(uint32_t));
     s->m.me.score_map      = av_mallocz(ME_MAP_SIZE * sizeof(uint32_t));
-    s->mb_type             = av_mallocz((s->y_block_width + 1) *
+    s->mb_type             = av_mallocz((size_t)(s->y_block_width + 1) *
                                         s->y_block_height * sizeof(int16_t));
-    s->dummy               = av_mallocz((s->y_block_width + 1) *
+    s->dummy               = av_mallocz((size_t)(s->y_block_width + 1) *
                                         s->y_block_height * sizeof(int32_t));
     s->ssd_int8_vs_int16   = ssd_int8_vs_int16_c;
 

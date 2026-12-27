@@ -819,8 +819,9 @@ static int draw_legend(AVFilterContext *ctx, int samples)
                 if (!units)
                     return AVERROR(ENOMEM);
 
-                drawtext(s->outpicref, s->start_x - 4 * strlen(units) + x + w * ch, s->start_y - 12, units, 0);
-                drawtext(s->outpicref, s->start_x - 4 * strlen(units) + x + w * ch, s->h + s->start_y + 6, units, 0);
+                const int label_x = s->start_x + x + (int64_t)w * ch - 4 * (int)strlen(units);
+                drawtext(s->outpicref, label_x, s->start_y - 12, units, 0);
+                drawtext(s->outpicref, label_x, s->h + s->start_y + 6, units, 0);
                 av_free(units);
             }
         }

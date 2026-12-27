@@ -20,6 +20,11 @@ set(REXGRAPHICS_SYSTEM_SOURCES
     graphics_system.cpp
     shader_storage.cpp
     command_processor.cpp
+    draw_constants.cpp
+    swap_post.cpp
+    video_upscale.cpp
+    temporal_frame.cpp
+    temporal_upscale.cpp
     native_records.cpp
     native_gpu_calls.cpp
     native_gpu_diagnostics.cpp
@@ -62,6 +67,10 @@ set(REXGRAPHICS_VULKAN_SOURCES
     vulkan/deferred_command_buffer.cpp
     vulkan/gpu_profiler.cpp
     vulkan/command_processor.cpp
+    vulkan/swap_smaa.cpp
+    vulkan/screen_filter.cpp
+    vulkan/video_upscale.cpp
+    vulkan/temporal_upscale.cpp
     vulkan/pipeline_cache.cpp
     vulkan/primitive_processor.cpp
     vulkan/render_target_cache.cpp
@@ -95,6 +104,8 @@ if(REXGLUE_USE_D3D12)
     set(REXGRAPHICS_D3D12_SOURCES
         d3d12/graphics_system.cpp
         d3d12/command_processor.cpp
+        d3d12/swap_post.cpp
+        d3d12/video_upscale.cpp
         d3d12/primitive_processor.cpp
         d3d12/render_target_cache.cpp
         d3d12/shader.cpp
@@ -110,6 +121,8 @@ if(REXGLUE_USE_D3D11)
     set(REXGRAPHICS_D3D11_SOURCES
         d3d11/buffer_cache.cpp
         d3d11/command_processor.cpp
+        d3d11/swap_post.cpp
+        d3d11/video_upscale.cpp
         d3d11/draw_context.cpp
         d3d11/draw_state.cpp
         d3d11/graphics_system.cpp
@@ -190,6 +203,57 @@ add_custom_command(
 )
 target_sources(rexgraphics PRIVATE ${REX_TRANSLATOR_HASH_HEADER})
 target_include_directories(rexgraphics PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+
+# Third-party shader sources the Vulkan backend compiles as GLSL at runtime,
+# embedded as their text in bytes: SMAA (thirdparty/smaa) for the swap pass
+# (vulkan/swap_smaa.cpp), FSR 1 (thirdparty/fsr1) for story video upscaling
+# (vulkan/video_upscale.cpp).
+function(rex_embed_shader_text SOURCE HEADER SYMBOL)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SOURCE})
+    file(READ ${SOURCE} TEXT_HEX HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," TEXT_BYTES "${TEXT_HEX}")
+    file(RELATIVE_PATH SOURCE_NAME ${REXGLUE_ROOT} ${SOURCE})
+    set(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/rex/graphics/${HEADER})
+    file(WRITE ${OUTPUT}.new
+        "#pragma once\n// Generated from ${SOURCE_NAME}\n"
+        "inline constexpr unsigned char ${SYMBOL}[] = {${TEXT_BYTES}};\n")
+    file(COPY_FILE ${OUTPUT}.new ${OUTPUT} ONLY_IF_DIFFERENT)
+endfunction()
+rex_embed_shader_text(${REXGLUE_ROOT}/thirdparty/smaa/SMAA.hlsl smaa_source.h kSmaaSource)
+rex_embed_shader_text(${REXGLUE_ROOT}/thirdparty/fsr1/ffx_a.h fsr1_a_source.h kFsr1ASource)
+rex_embed_shader_text(${REXGLUE_ROOT}/thirdparty/fsr1/ffx_fsr1.h fsr1_source.h kFsr1Source)
+
+# FSR 2 (thirdparty/fsr2) for temporal upscaling (vulkan/temporal_upscale.cpp):
+# every file of the directory in one header, as a table of names and texts the
+# shader compiler resolves #include against.
+function(rex_embed_shader_files HEADER SYMBOL)
+    set(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/rex/graphics/${HEADER})
+    set(CONTENT "#pragma once\n// Generated from ${ARGV2} and the other files listed below\n")
+    string(APPEND CONTENT "#include <string_view>\n")
+    set(TABLE "")
+    set(INDEX 0)
+    foreach(SOURCE ${ARGN})
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SOURCE})
+        file(READ ${SOURCE} TEXT_HEX HEX)
+        string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," TEXT_BYTES "${TEXT_HEX}")
+        get_filename_component(NAME ${SOURCE} NAME)
+        string(APPEND CONTENT
+            "inline constexpr unsigned char ${SYMBOL}${INDEX}[] = {${TEXT_BYTES}};\n")
+        string(APPEND TABLE
+            "    {\"${NAME}\", {reinterpret_cast<const char*>(${SYMBOL}${INDEX}), "
+            "sizeof(${SYMBOL}${INDEX})}},\n")
+        math(EXPR INDEX "${INDEX} + 1")
+    endforeach()
+    string(APPEND CONTENT
+        "struct ${SYMBOL}File {\n  const char* name;\n  std::string_view text;\n};\n"
+        "inline const ${SYMBOL}File ${SYMBOL}[] = {\n${TABLE}};\n")
+    file(WRITE ${OUTPUT}.new "${CONTENT}")
+    file(COPY_FILE ${OUTPUT}.new ${OUTPUT} ONLY_IF_DIFFERENT)
+endfunction()
+file(GLOB REX_FSR2_SHADER_FILES ${REXGLUE_ROOT}/thirdparty/fsr2/*.h
+     ${REXGLUE_ROOT}/thirdparty/fsr2/*.glsl ${REXGLUE_ROOT}/thirdparty/fsr2/*.hlsl)
+list(SORT REX_FSR2_SHADER_FILES)
+rex_embed_shader_files(fsr2_sources.h kFsr2Source ${REX_FSR2_SHADER_FILES})
 
 target_include_directories(rexgraphics PUBLIC
     $<BUILD_INTERFACE:${REXGLUE_ROOT}/include>

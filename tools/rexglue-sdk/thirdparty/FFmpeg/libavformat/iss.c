@@ -120,7 +120,7 @@ static av_cold int iss_read_header(AVFormatContext *s)
     if(rate_divisor > 0)
          st->codecpar->sample_rate /= rate_divisor;
     st->codecpar->bits_per_coded_sample = 4;
-    st->codecpar->bit_rate = st->codecpar->channels * st->codecpar->sample_rate
+    st->codecpar->bit_rate = (int64_t)st->codecpar->channels * st->codecpar->sample_rate
                                       * st->codecpar->bits_per_coded_sample;
     st->codecpar->block_align = iss->packet_size;
     avpriv_set_pts_info(st, 32, 1, st->codecpar->sample_rate);

@@ -479,7 +479,7 @@ static int read_channels(AVFilterContext *ctx, int channels, uint8_t *item_str, 
 
         p = NULL;
         iir->cache[ab] = av_calloc(iir->nb_ab[ab] + 1, sizeof(double));
-        iir->ab[ab] = av_calloc(iir->nb_ab[ab] * (!!s->format + 1), sizeof(double));
+        iir->ab[ab] = av_calloc((size_t)iir->nb_ab[ab] * (!!s->format + 1), sizeof(double));
         if (!iir->ab[ab] || !iir->cache[ab]) {
             av_freep(&old_str);
             return AVERROR(ENOMEM);
@@ -837,8 +837,8 @@ static int convert_serial2parallel(AVFilterContext *ctx, int channels)
         double *impulse = av_calloc(length, sizeof(*impulse));
         double *y = av_calloc(length, sizeof(*y));
         double *resp = av_calloc(length, sizeof(*resp));
-        double *M = av_calloc((length - 1) * 2 * nb_biquads, sizeof(*M));
-        double *W = av_calloc((length - 1) * 2 * nb_biquads, sizeof(*W));
+        double *M = av_calloc((size_t)(length - 1) * 2 * nb_biquads, sizeof(*M));
+        double *W = av_calloc((size_t)(length - 1) * 2 * nb_biquads, sizeof(*W));
 
         if (!impulse || !y || !resp || !M) {
             av_free(impulse);

@@ -30,7 +30,7 @@ static av_cold int g726_ ## bitrate ##_init(AVFormatContext *s, int st_index, \
     AVCodecParameters *par = stream->codecpar; \
 \
     par->bits_per_coded_sample = bitrate/8; \
-    par->bit_rate = par->bits_per_coded_sample * par->sample_rate; \
+    par->bit_rate = (int64_t)par->bits_per_coded_sample * par->sample_rate; \
 \
     return 0; \
 } \

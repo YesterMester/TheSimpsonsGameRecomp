@@ -34,15 +34,15 @@ static inline void FUNC(OPNAME ## _pixels8_l2)(uint8_t *dst,            \
                                                int src_stride2,         \
                                                int h)                   \
 {                                                                       \
-    int i;                                                              \
+    ptrdiff_t i;                                                        \
     for (i = 0; i < h; i++) {                                           \
         pixel4 a, b;                                                    \
         a = AV_RN4P(&src1[i * src_stride1]);                            \
         b = AV_RN4P(&src2[i * src_stride2]);                            \
         OP(*((pixel4 *) &dst[i * dst_stride]), rnd_avg_pixel4(a, b));   \
-        a = AV_RN4P(&src1[i * src_stride1 + 4 * sizeof(pixel)]);        \
-        b = AV_RN4P(&src2[i * src_stride2 + 4 * sizeof(pixel)]);        \
-        OP(*((pixel4 *) &dst[i * dst_stride + 4 * sizeof(pixel)]),      \
+        a = AV_RN4P(&src1[i * src_stride1 + 4 * (ptrdiff_t)sizeof(pixel)]);        \
+        b = AV_RN4P(&src2[i * src_stride2 + 4 * (ptrdiff_t)sizeof(pixel)]);        \
+        OP(*((pixel4 *) &dst[i * dst_stride + 4 * (ptrdiff_t)sizeof(pixel)]),      \
            rnd_avg_pixel4(a, b));                                       \
     }                                                                   \
 }                                                                       \
@@ -55,7 +55,7 @@ static inline void FUNC(OPNAME ## _pixels4_l2)(uint8_t *dst,            \
                                                int src_stride2,         \
                                                int h)                   \
 {                                                                       \
-    int i;                                                              \
+    ptrdiff_t i;                                                        \
     for (i = 0; i < h; i++) {                                           \
         pixel4 a, b;                                                    \
         a = AV_RN4P(&src1[i * src_stride1]);                            \
@@ -72,7 +72,7 @@ static inline void FUNC(OPNAME ## _pixels2_l2)(uint8_t *dst,            \
                                                int src_stride2,         \
                                                int h)                   \
 {                                                                       \
-    int i;                                                              \
+    ptrdiff_t i;                                                        \
     for (i = 0; i < h; i++) {                                           \
         pixel4 a, b;                                                    \
         a = AV_RN2P(&src1[i * src_stride1]);                            \

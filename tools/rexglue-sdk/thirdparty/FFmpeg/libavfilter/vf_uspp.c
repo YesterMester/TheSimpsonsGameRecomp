@@ -215,7 +215,7 @@ static void filter(USPPContext *p, uint8_t *dst[3], uint8_t *src[3],
         }
 
         p->frame->linesize[i] = stride;
-        memset(p->temp[i], 0, (h + 2 * block) * stride * sizeof(int16_t));
+        memset(p->temp[i], 0, (size_t)(h + 2 * block) * stride * sizeof(int16_t));
     }
 
     if (p->qp)

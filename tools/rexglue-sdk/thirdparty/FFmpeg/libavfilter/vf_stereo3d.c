@@ -622,8 +622,8 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
              ileft ->data[0] + s->in_off_left [0]  + ileft->linesize[0] * start * s->in.row_step,
              iright->data[0] + s->in_off_right[0] + iright->linesize[0] * start * s->in.row_step,
              out->linesize[0],
-             ileft->linesize[0] * s->in.row_step,
-             iright->linesize[0] * s->in.row_step,
+             (ptrdiff_t)ileft->linesize[0] * s->in.row_step,
+             (ptrdiff_t)iright->linesize[0] * s->in.row_step,
              s->out.width, end - start,
              ana_matrix[0], ana_matrix[1], ana_matrix[2]);
 
@@ -933,8 +933,8 @@ copy:
                 ileft ->data[0] + s->in_off_left [0] +   d  * 3,
                 iright->data[0] + s->in_off_right[0] + (!d) * 3,
                 out->linesize[0],
-                ileft->linesize[0] * s->in.row_step,
-                iright->linesize[0] * s->in.row_step,
+                (ptrdiff_t)ileft->linesize[0] * s->in.row_step,
+                (ptrdiff_t)iright->linesize[0] * s->in.row_step,
                 s->out.width, s->out.height,
                 s->ana_matrix[0], s->ana_matrix[1], s->ana_matrix[2]);
         } else {

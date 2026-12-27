@@ -1006,7 +1006,7 @@ static int asf_read_simple_index(AVFormatContext *s, const GUIDParseTable *g)
             return offset;
         }
         if (prev_pkt_num != pkt_num) {
-            av_add_index_entry(st, asf->first_packet_offset + asf->packet_size *
+            av_add_index_entry(st, asf->first_packet_offset + (int64_t)asf->packet_size *
                                pkt_num, av_rescale(interval, i, 10000),
                                asf->packet_size, 0, AVINDEX_KEYFRAME);
             prev_pkt_num = pkt_num;
@@ -1584,7 +1584,7 @@ static int64_t asf_read_timestamp(AVFormatContext *s, int stream_index,
     n = (pkt_pos - asf->first_packet_offset + asf->packet_size - 1) /
         asf->packet_size;
     n = av_clip(n, 0, ((data_end - asf->first_packet_offset) / asf->packet_size - 1));
-    pkt_pos = asf->first_packet_offset +  n * asf->packet_size;
+    pkt_pos = asf->first_packet_offset +  (int64_t)n * asf->packet_size;
 
     avio_seek(s->pb, pkt_pos, SEEK_SET);
     pkt_offset = pkt_pos;

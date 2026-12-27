@@ -67,6 +67,12 @@ def run(root, build, output):
         body = body.replace(f"DEFINE_REX_FUNC({name})",
                             f"void {renames[name]}(PPCContext& ctx, uint8_t* base)")
         if name == "sub_8245EC68":
+            body, stores = re.subn(
+                r"REX_STORE_U32\(ea, \(\(ctx\.r31\.u32 \+ 4\) & 15\) \? "
+                r"ctx\.r11\.u32 : simpsons::native_gpu_calls::DirectConstantHeader\([^\n]+\)\);",
+                "REX_STORE_U32(ea, ctx.r11.u32);", body)
+            if stores != 1:
+                raise RuntimeError("Aligned constant header store changed")
             body = body.replace("REX_FUNC_PROLOGUE();",
                                 "REX_FUNC_PROLOGUE();\n  ++reference_writer_calls;", 1)
         for original, replacement in renames.items():

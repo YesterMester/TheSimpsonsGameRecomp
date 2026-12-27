@@ -97,9 +97,8 @@ inline bool IsPrimitivePolygonal(const RegisterFile& regs) {
 // only to write something to a render target, but also to do sample counting or
 // pixel shader memexport) can be generated. Finally dropping draw calls can
 // only be done if the vertex shader doesn't memexport. Checks mostly special
-// cases (for both the guest and usual host implementations), not everything
-// like whether viewport / scissor are empty (until this truly matters in any
-// game, of course).
+// cases and the effective scissor. A nonempty scissor alone doesn't guarantee
+// coverage (for example, the viewport could still be empty).
 bool IsRasterizationPotentiallyDone(const RegisterFile& regs, bool primitive_polygonal);
 
 // Direct3D 10.1+ standard sample positions, also used in Vulkan, for
@@ -279,6 +278,23 @@ void GetHostViewportInfo(const RegisterFile& regs, uint32_t draw_resolution_scal
                          reg::RB_DEPTHCONTROL normalized_depth_control, bool convert_z_to_float24,
                          bool full_float24_in_0_to_1, bool pixel_shader_writes_depth,
                          ViewportInfo& viewport_info_out);
+
+// For host render targets, applies the constant part of the guest polygon
+// offset to the viewport. The guest offset is an absolute value, but the host
+// one gets weaker with the exponent of the depth. With reversed depth, it'd be
+// hundreds of times too small for decals 100 m away. Only the slope part is
+// left for the host rasterizer.
+//
+// The game also draws the depth of most opaque geometry first, and then the same
+// triangles with their colors where the depth is greater or equal. Different
+// shaders may round the position differently on some host GPUs, which leaves
+// black streaks where the second pass is a little behind the first one. So a
+// depth-only pass is moved away from the viewer by more than those errors. The
+// color pass writes the exact depth again. (Nothing in the game tests for an
+// equal depth, which this would break.)
+void ApplyHostDepthOffset(const RegisterFile& regs, bool primitive_polygonal,
+                          reg::RB_DEPTHCONTROL normalized_depth_control,
+                          uint32_t normalized_color_mask, ViewportInfo& viewport_info);
 
 struct Scissor {
   // Offset from render target UV = 0 to +UV.

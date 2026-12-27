@@ -132,7 +132,7 @@ int Run(int argc, const char* const* argv) {
       const auto bytes = stream.Read(entry);
       if (match->offset > bytes.size() || match->size > bytes.size() - match->offset)
         throw Failure("source_changed", "Texture source changed during inspection");
-      const TextureResource original(std::span(bytes).subspan(match->offset, match->size));
+      const TextureResource original{std::span(bytes).subspan(match->offset, match->size)};
       const TextureResource edited(original.Apply(document));
       const auto found = std::find_if(original.textures().begin(), original.textures().end(),
                                       [&](const auto& t) { return t.id == argv[5]; });

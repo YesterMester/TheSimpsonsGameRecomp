@@ -52,6 +52,16 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE hinstance_prev, LPWSTR comman
   (void)hinstance_prev;
   (void)command_line;
 
+  // The app context creates a hidden window. Choose the DPI mode first so
+  // Windows does not virtualize the render size on scaled displays.
+  using SetDpi = BOOL(WINAPI*)(DPI_AWARENESS_CONTEXT);
+  const auto set_dpi = reinterpret_cast<SetDpi>(
+      GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext"));
+  if (!set_dpi || (!set_dpi(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) &&
+                   GetLastError() == ERROR_INVALID_PARAMETER)) {
+    SetProcessDPIAware();
+  }
+
   // Convert wide command line to UTF-8 argc/argv and parse CVARs
   int wargc = 0;
   wchar_t** wargv = CommandLineToArgvW(GetCommandLineW(), &wargc);
@@ -73,8 +83,6 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE hinstance_prev, LPWSTR comman
 
   {
     rex::ui::Win32WindowedAppContext app_context(hinstance, show_cmd);
-    // TODO(Triang3l): Initialize creates a window. Set DPI awareness via the
-    // manifest.
     if (!app_context.Initialize()) {
       return EXIT_FAILURE;
     }

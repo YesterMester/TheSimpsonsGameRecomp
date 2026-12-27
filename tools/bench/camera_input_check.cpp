@@ -32,7 +32,12 @@ PPCFunc* ResolveIndirectFunction(uint32_t) {
 }
 }  // namespace rex::runtime
 
-REX_FUNC(sub_826BBCF8) {
+int32_t& FLAGS_camera_deadzone_storage_() {
+  static int32_t value = -1;
+  return value;
+}
+
+REX_FUNC(__imp__sub_826BBCF8) {
   Require(ctx.r4.u32 == port && ctx.r5.u32 == 1, "Wrong controller or stick");
   if (throw_input)
     throw std::runtime_error("Controller read interrupted");
@@ -130,6 +135,34 @@ int Check() {
       Require(Run(base, fixed, alternate, .25f, .1f, .1f).calls == 0,
               "Small stick drift should remain filtered");
       checks += 2;
+      auto& deadzone = FLAGS_camera_deadzone_storage_();
+      deadzone = 15;
+      for (float factor : {.25f, 1.f, 2.f}) {
+        for (float sign : {-1.f, 1.f}) {
+          Require(Run(base, fixed, alternate, factor, sign * .15f, sign * .15f).calls == 0,
+                  "Camera moved inside custom deadzone");
+          const auto x = Run(base, fixed, alternate, factor, sign * .16f, sign * .14f);
+          const auto y = Run(base, fixed, alternate, factor, sign * .14f, sign * .16f);
+          Require(x.calls == 1 && x.y == 0 && std::abs(std::abs(x.x) - .16f * .06f * factor) < 1e-7f,
+                  "Horizontal deadzone or turn speed incorrect");
+          Require(y.calls == 1 && y.x == 0 && std::abs(std::abs(y.y) - .16f * .03f * factor) < 1e-7f,
+                  "Vertical deadzone or turn speed incorrect");
+          checks += 3;
+        }
+      }
+      PPCContext read{};
+      read.r4.u32 = port;
+      read.r5.u32 = 1;
+      read.r6.u32 = 0x6000;
+      read.r7.u32 = 0x6004;
+      axis_x = axis_y = .02f;
+      sub_826BBCF8(read, base);
+      Require(simpsons::LoadGuestFloat(base, 0x6000) == .02f &&
+              simpsons::LoadGuestFloat(base, 0x6004) == .02f, "Non-camera read changed");
+      deadzone = 0;
+      Require(Run(base, fixed, alternate, .25f, 0.f, 0.f).calls == 0, "Zero input moved");
+      Require(Run(base, fixed, alternate, .25f, .01f, .01f).calls == 1, "Zero cutoff ignored");
+      checks += 3;
       throw_input = true;
       bool interrupted = false;
       try {
@@ -140,6 +173,7 @@ int Check() {
         interrupted = true;
       }
       throw_input = false;
+      deadzone = -1;
       Require(interrupted, "Interrupted controller read did not propagate");
       Require(simpsons::LoadGuestU32(base, alternate ? 0x82CF8F80 : 0x82CF8EDC) ==
                   std::bit_cast<uint32_t>(.02f),

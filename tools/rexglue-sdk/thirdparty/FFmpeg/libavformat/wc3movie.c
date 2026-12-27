@@ -210,7 +210,7 @@ static int wc3_read_header(AVFormatContext *s)
     st->codecpar->channel_layout = AV_CH_LAYOUT_MONO;
     st->codecpar->bits_per_coded_sample = WC3_AUDIO_BITS;
     st->codecpar->sample_rate = WC3_SAMPLE_RATE;
-    st->codecpar->bit_rate = st->codecpar->channels * st->codecpar->sample_rate *
+    st->codecpar->bit_rate = (int64_t)st->codecpar->channels * st->codecpar->sample_rate *
         st->codecpar->bits_per_coded_sample;
     st->codecpar->block_align = WC3_AUDIO_BITS * WC3_AUDIO_CHANNELS;
 

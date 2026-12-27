@@ -284,7 +284,7 @@ typedef struct SANMVideoContext {
 
     int rotate_code;
 
-    long npixels, buf_size;
+    ptrdiff_t npixels, buf_size;
 
     uint16_t codebook[256];
     uint16_t small_codebook[4];
@@ -438,12 +438,12 @@ static void init_sizes(SANMVideoContext *ctx, int width, int height)
 {
     ctx->width   = width;
     ctx->height  = height;
-    ctx->npixels = width * height;
+    ctx->npixels = (ptrdiff_t)width * height;
 
     ctx->aligned_width  = FFALIGN(width, 8);
     ctx->aligned_height = FFALIGN(height, 8);
 
-    ctx->buf_size = ctx->aligned_width * ctx->aligned_height * sizeof(ctx->frm0[0]);
+    ctx->buf_size = (ptrdiff_t)ctx->aligned_width * ctx->aligned_height * sizeof(ctx->frm0[0]);
     ctx->pitch    = width;
 }
 

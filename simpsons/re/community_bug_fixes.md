@@ -1,5 +1,7 @@
 # Community bug fixes
 
+See the [December Windows and Linux review](community_review_2026_12.md) for the next round of reports and test results.
+
 Checked against GitHub on November 12, 2026 (UTC): 15 open issues. This tracks development changes against the published 0.0.6.5 reports. A successful
 build or a different GPU is not enough to close a hardware-specific report.
 

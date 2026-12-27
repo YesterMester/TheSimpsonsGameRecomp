@@ -26,6 +26,12 @@ def state_key(entry, checkpoint):
     return entry["id"], guid_tail(checkpoint) if checkpoint else None
 
 
+def matches_inputs(row, manifest):
+    return (row.get("source_sha256") == manifest["gameflow_sha256"] and
+            row.get("executable_sha256") == manifest["executable_sha256"] and
+            row.get("runtime_sha256") == manifest["runtime_sha256"])
+
+
 def load_qualified(previous, roots, manifest):
     completed = {}
     for row in previous["states"]:
@@ -45,7 +51,7 @@ def load_qualified(previous, roots, manifest):
             matches = matches and guid_tail(active) == guid_tail(target)
         if (not saved.get("passed") or not saved.get("target_verified") or not matches or
                 saved.get("rc") != 0 or saved.get("errors") or
-                saved.get("runtime_sha256") != manifest["runtime_sha256"] or
+                not matches_inputs(saved, manifest) or
                 registry.get("episode") != selected.get("episode") or
                 validate(saved.get("coverage", {}), "vulkan")):
             raise ValueError("Previously successful case no longer has a qualified report")
@@ -70,6 +76,10 @@ def main():
                         help="Also try loaded checkpoint IDs not listed as timed challenges")
     parser.add_argument("--scale", type=int, choices=(1, 2), default=1)
     parser.add_argument("--startup-wait", type=float, default=35)
+    parser.add_argument("--no-trace", action="store_true",
+                        help="Collect strict live reports without retaining frame captures")
+    parser.add_argument("--keep-going", action="store_true",
+                        help="Record failed cases and continue through the remaining entries")
     args = parser.parse_args()
     source = args.game_data.resolve(strict=True)
     script = source / "simpsons_gameflow.lua.original"
@@ -89,6 +99,8 @@ def main():
                     discover=args.discover,
                     reused_sweep=str(args.reuse_sweep.resolve(strict=True)) if args.reuse_sweep else None,
                     aot_shaders=str(args.aot_shaders.resolve(strict=True)) if args.aot_shaders else None)
+    if args.no_trace:
+        manifest["capture_traces"] = False
     completed = {}
     history = []
     allowed_roots = [root]
@@ -96,8 +108,10 @@ def main():
         previous_root = args.reuse_sweep.resolve(strict=True)
         previous = json.loads((previous_root / "report.json").read_text())
         required = ("schema", "gameflow_sha256", "executable_sha256", "runtime_sha256", "scale", "aot_shaders")
-        if any(previous.get("manifest", {}).get(key) != manifest[key] for key in required):
-            parser.error("Reusing cases requires matching gameflow, executable, runtime, scale and shaders")
+        previous_manifest = previous.get("manifest", {})
+        if (any(previous_manifest.get(key) != manifest[key] for key in required) or
+                previous_manifest.get("capture_traces", True) != manifest.get("capture_traces", True)):
+            parser.error("Reusing cases requires matching gameflow, executable, runtime, scale, shaders and trace settings")
         allowed_roots.append(previous_root)
         completed.update(load_qualified(previous, allowed_roots, manifest))
     if args.resume:
@@ -142,16 +156,18 @@ def main():
                 attempt += 1
                 case = original.with_name(original.name + f"-retry{attempt}")
             row, result_code = run_case(args, tools, source, root, entry, checkpoint, case, manifest)
-        if row["passed"] and row.get("runtime_sha256") != manifest["runtime_sha256"]:
-            row.update(passed=False, failure="Runtime changed during the sweep")
+        if row["passed"] and not matches_inputs(row, manifest):
+            row.update(passed=False, failure="Run inputs differ from the sweep manifest")
+        if result_code and row["passed"]:
+            row.update(passed=False, failure="Runner exited with status " + str(result_code))
         row["discovered"] = discovered
         report["states"].append(row)
         save()
         print(json.dumps(dict(case=case.name, passed=row["passed"], checkpoint=checkpoint,
                               discovered=discovered, reused=key in completed)), flush=True)
-        if result_code or not row["passed"]:
+        if (result_code or not row["passed"]) and not args.keep_going:
             return 1
-        if args.discover:
+        if args.discover and row["passed"]:
             seen.add((entry["episode"], guid_tail(row["checkpoints"]["active_guid"])))
             for candidate in row["checkpoints"]["checkpoints"]:
                 identity = (entry["episode"], guid_tail(candidate["guid"]))
@@ -192,12 +208,15 @@ def run_case(args, tools, source, root, entry, checkpoint, case, manifest):
                    "--startup-wait", str(args.startup_wait)]
         if args.aot_shaders:
             command += ["--aot-shaders", str(args.aot_shaders.resolve())]
+        if args.no_trace:
+            command.append("--no-trace")
         result = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
     result_path = case / "run/report.json"
     if result_path.exists():
         row = json.loads(result_path.read_text())
     else:
-        row = dict(passed=False, failure="Runner did not produce a report")
+        row = dict(selected=descriptor["selected"], passed=False,
+                   failure="Runner did not produce a report", rc=result.returncode)
     row["report"] = str(result_path)
     return row, result.returncode
 

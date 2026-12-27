@@ -357,11 +357,11 @@ void ff_h264_idct_add16_msa(uint8_t *dst,
         if (nnz) {
             if (nnz == 1 && ((dctcoef *) block)[i * 16])
                 ff_h264_idct4x4_addblk_dc_msa(dst + blk_offset[i],
-                                              block + i * 16 * sizeof(pixel),
+                                              (int16_t *)((dctcoef *)block + i * 16),
                                               dst_stride);
             else
                 ff_h264_idct_add_msa(dst + blk_offset[i],
-                                     block + i * 16 * sizeof(pixel),
+                                     (int16_t *)((dctcoef *)block + i * 16),
                                      dst_stride);
         }
     }
@@ -379,11 +379,11 @@ void ff_h264_idct8_add4_msa(uint8_t *dst, const int32_t *blk_offset,
         if (nnz) {
             if (nnz == 1 && ((dctcoef *) block)[cnt * 16])
                 ff_h264_idct8_dc_addblk_msa(dst + blk_offset[cnt],
-                                            block + cnt * 16 * sizeof(pixel),
+                                            (int16_t *)((dctcoef *)block + cnt * 16),
                                             dst_stride);
             else
                 ff_h264_idct8_addblk_msa(dst + blk_offset[cnt],
-                                         block + cnt * 16 * sizeof(pixel),
+                                         (int16_t *)((dctcoef *)block + cnt * 16),
                                          dst_stride);
         }
     }
@@ -400,11 +400,11 @@ void ff_h264_idct_add8_msa(uint8_t **dst,
         for (i = (j * 16); i < (j * 16 + 4); i++) {
             if (nzc[scan8[i]])
                 ff_h264_idct_add_msa(dst[j - 1] + blk_offset[i],
-                                     block + i * 16 * sizeof(pixel),
+                                     (int16_t *)((dctcoef *)block + i * 16),
                                      dst_stride);
             else if (((dctcoef *) block)[i * 16])
                 ff_h264_idct4x4_addblk_dc_msa(dst[j - 1] + blk_offset[i],
-                                              block + i * 16 * sizeof(pixel),
+                                              (int16_t *)((dctcoef *)block + i * 16),
                                               dst_stride);
         }
     }
@@ -421,11 +421,11 @@ void ff_h264_idct_add8_422_msa(uint8_t **dst,
         for (i = (j * 16); i < (j * 16 + 4); i++) {
             if (nzc[scan8[i]])
                 ff_h264_idct_add_msa(dst[j - 1] + blk_offset[i],
-                                     block + i * 16 * sizeof(pixel),
+                                     (int16_t *)((dctcoef *)block + i * 16),
                                      dst_stride);
             else if (((dctcoef *) block)[i * 16])
                 ff_h264_idct4x4_addblk_dc_msa(dst[j - 1] + blk_offset[i],
-                                              block + i * 16 * sizeof(pixel),
+                                              (int16_t *)((dctcoef *)block + i * 16),
                                               dst_stride);
         }
     }
@@ -434,11 +434,11 @@ void ff_h264_idct_add8_422_msa(uint8_t **dst,
         for (i = (j * 16 + 4); i < (j * 16 + 8); i++) {
             if (nzc[scan8[i + 4]])
                 ff_h264_idct_add_msa(dst[j - 1] + blk_offset[i + 4],
-                                     block + i * 16 * sizeof(pixel),
+                                     (int16_t *)((dctcoef *)block + i * 16),
                                      dst_stride);
             else if (((dctcoef *) block)[i * 16])
                 ff_h264_idct4x4_addblk_dc_msa(dst[j - 1] + blk_offset[i + 4],
-                                              block + i * 16 * sizeof(pixel),
+                                              (int16_t *)((dctcoef *)block + i * 16),
                                               dst_stride);
         }
     }
@@ -455,10 +455,10 @@ void ff_h264_idct_add16_intra_msa(uint8_t *dst,
     for (i = 0; i < 16; i++) {
         if (nzc[scan8[i]])
             ff_h264_idct_add_msa(dst + blk_offset[i],
-                                 block + i * 16 * sizeof(pixel), dst_stride);
+                                 (int16_t *)((dctcoef *)block + i * 16), dst_stride);
         else if (((dctcoef *) block)[i * 16])
             ff_h264_idct4x4_addblk_dc_msa(dst + blk_offset[i],
-                                          block + i * 16 * sizeof(pixel),
+                                          (int16_t *)((dctcoef *)block + i * 16),
                                           dst_stride);
     }
 }

@@ -587,8 +587,9 @@ static void mov_text_cancel_overrides_cb(void *priv, const char *style_name)
 
 static uint16_t utf8_strlen(const char *text, int len)
 {
-    uint16_t i = 0, ret = 0;
-    while (i < len) {
+    size_t i = 0;
+    uint16_t ret = 0;
+    while (len > 0 && i < (size_t)len && ret < UINT16_MAX) {
         char c = text[i];
         if ((c & 0x80) == 0)
             i += 1;

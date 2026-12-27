@@ -63,7 +63,12 @@ bool IsRasterizationPotentiallyDone(const RegisterFile& regs, bool primitive_pol
       return false;
     }
   }
-  return true;
+  // The host rasterizer uses this same intersection, including window
+  // offsets, screen limits and surface pitch. No samples can pass an empty
+  // interval. Callers still run vertex shaders that export to memory.
+  Scissor scissor;
+  GetScissor(regs, scissor);
+  return scissor.extent[0] != 0 && scissor.extent[1] != 0;
 }
 
 reg::RB_DEPTHCONTROL GetNormalizedDepthControl(const RegisterFile& regs) {
@@ -528,6 +533,55 @@ void GetHostViewportInfo(const RegisterFile& regs, uint32_t draw_resolution_scal
   for (uint32_t i = 0; i < 3; ++i) {
     viewport_info_out.ndc_scale[i] = ndc_scale[i];
     viewport_info_out.ndc_offset[i] = ndc_offset[i];
+  }
+}
+
+void ApplyHostDepthOffset(const RegisterFile& regs, bool primitive_polygonal,
+                          reg::RB_DEPTHCONTROL normalized_depth_control,
+                          uint32_t normalized_color_mask, ViewportInfo& viewport_info) {
+  if (!normalized_depth_control.z_enable) {
+    return;
+  }
+  float& z_min = viewport_info.z_min;
+  float& z_max = viewport_info.z_max;
+  const float range = z_max - z_min;
+  float slope, offset;
+  GetPreferredFacePolygonOffset(regs, primitive_polygonal, slope, offset);
+  if (offset) {
+    if (regs.Get<reg::RB_DEPTH_INFO>().depth_format == xenos::DepthRenderTargetFormat::kD24FS8) {
+      // GetHostViewportInfo has put the guest 0...2 in the host 0...1.
+      offset *= 0.5f;
+    }
+    if (std::min(z_min, z_max) + offset >= 0.0f && std::max(z_min, z_max) + offset <= 1.0f) {
+      z_min += offset;
+      z_max += offset;
+    } else if (range) {
+      viewport_info.ndc_offset[2] += offset / range;
+    } else {
+      z_min = z_max = rex::saturate(z_min + offset);
+    }
+    return;
+  }
+  const auto zfunc = normalized_depth_control.zfunc;
+  const bool greater = zfunc == xenos::CompareFunction::kGreaterEqual;
+  if (slope || !primitive_polygonal || normalized_color_mask ||
+      !normalized_depth_control.z_write_enable || !range ||
+      (!greater && zfunc != xenos::CompareFunction::kLessEqual)) {
+    return;
+  }
+  // Transforming a position some hundred meters from the origin of the level
+  // may be off by 0.1 mm, which matters most close to the viewer, plus the
+  // rounding of the depth itself. Together it's 1 cm at a distance of 10 m and
+  // 15 cm at 100 m with a near plane at 10 cm.
+  constexpr float kRelative = 1.0f / float(UINT32_C(1) << 10);
+  constexpr float kAbsolute = 1.0f / float(UINT32_C(1) << 21);
+  viewport_info.ndc_scale[2] *= 1.0f - kRelative;
+  viewport_info.ndc_offset[2] *= 1.0f - kRelative;
+  if ((range > 0.0f) == greater) {
+    // 1 is the nearest.
+    viewport_info.ndc_offset[2] -= kAbsolute;
+  } else {
+    viewport_info.ndc_offset[2] += kRelative + kAbsolute;
   }
 }
 

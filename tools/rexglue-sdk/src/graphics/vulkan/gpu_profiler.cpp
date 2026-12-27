@@ -39,6 +39,8 @@ const char* VulkanGpuProfiler::CategoryName(Category category) {
       return "native_resolve";
     case Category::kSwap:
       return "swap";
+    case Category::kEnhancement:
+      return "enhancement";
     default:
       return "other";
   }

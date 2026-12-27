@@ -107,6 +107,16 @@ class D3D12Provider : public GraphicsProvider {
     }
     return pfn_d3d_disassemble_(src_data, src_data_size, flags, comments, disassembly_out);
   }
+  // HLSL to DXBC with D3DCompiler_47.dll (optional: E_NOINTERFACE without it).
+  HRESULT Compile(const void* src_data, size_t src_data_size, const char* entry_point,
+                  const char* target, UINT flags, ID3DBlob** code_out,
+                  ID3DBlob** errors_out) const {
+    if (!pfn_d3d_compile_) {
+      return E_NOINTERFACE;
+    }
+    return pfn_d3d_compile_(src_data, src_data_size, nullptr, nullptr, nullptr, entry_point,
+                            target, flags, 0, code_out, errors_out);
+  }
   HRESULT DxbcConverterCreateInstance(const CLSID& rclsid, const IID& riid, void** ppv) const {
     if (!pfn_dxilconv_dxc_create_instance_) {
       return E_NOINTERFACE;
@@ -143,6 +153,7 @@ class D3D12Provider : public GraphicsProvider {
 
   HMODULE library_d3dcompiler_ = nullptr;
   pD3DDisassemble pfn_d3d_disassemble_ = nullptr;
+  pD3DCompile pfn_d3d_compile_ = nullptr;
 
   HMODULE library_dxilconv_ = nullptr;
   DxcCreateInstanceProc pfn_dxilconv_dxc_create_instance_ = nullptr;

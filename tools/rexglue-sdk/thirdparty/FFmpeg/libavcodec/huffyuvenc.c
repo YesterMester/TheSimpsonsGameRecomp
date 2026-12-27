@@ -703,7 +703,7 @@ static inline int encode_bgra_bitstream(HYuvContext *s, int count, int planes)
     int i;
 
     if (s->pb.buf_end - s->pb.buf - (put_bits_count(&s->pb) >> 3) <
-        4 * planes * count) {
+        (ptrdiff_t)4 * planes * count) {
         av_log(s->avctx, AV_LOG_ERROR, "encoded frame too large\n");
         return -1;
     }

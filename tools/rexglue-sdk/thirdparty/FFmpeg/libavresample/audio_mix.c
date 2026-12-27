@@ -108,7 +108,7 @@ static void MIX_FUNC_NAME(fmt, cfmt)(stype **samples, ctype **matrix,       \
         for (out = 0; out < out_ch; out++) {                                \
             sumtype sum = 0;                                                \
             for (in = 0; in < in_ch; in++)                                  \
-                sum += samples[in][i] * matrix[out][in];                    \
+                sum += (sumtype)samples[in][i] * matrix[out][in];           \
             temp[out] = expr;                                               \
         }                                                                   \
         for (out = 0; out < out_ch; out++)                                  \
@@ -370,7 +370,7 @@ AudioMix *ff_audio_mix_alloc(AVAudioResampleContext *avr)
             goto error;
         av_freep(&avr->mix_matrix);
     } else {
-        double *matrix_dbl = av_mallocz(avr->out_channels * avr->in_channels *
+        double *matrix_dbl = av_mallocz((size_t)avr->out_channels * avr->in_channels *
                                         sizeof(*matrix_dbl));
         if (!matrix_dbl)
             goto error;
@@ -673,7 +673,7 @@ int ff_audio_mix_set_matrix(AudioMix *am, const double *matrix, int stride)
     reduce_matrix(am, matrix, stride);
 
 #define CONVERT_MATRIX(type, expr)                                          \
-    am->matrix_## type[0] = av_mallocz(am->out_matrix_channels *            \
+    am->matrix_## type[0] = av_mallocz((size_t)am->out_matrix_channels *            \
                                        am->in_matrix_channels  *            \
                                        sizeof(*am->matrix_## type[0]));     \
     if (!am->matrix_## type[0])                                             \

@@ -288,7 +288,7 @@ static void check_idct_multiple(void)
 
                 if (nnz > 1)
                     nnz = sz * sz;
-                memcpy(&coef_full[i * SIZEOF_COEF/sizeof(coef[0])],
+                memcpy(&coef_full[(size_t)i * SIZEOF_COEF/sizeof(coef[0])],
                        coef, nnz * SIZEOF_COEF);
 
                 if (intra && nnz == 1)

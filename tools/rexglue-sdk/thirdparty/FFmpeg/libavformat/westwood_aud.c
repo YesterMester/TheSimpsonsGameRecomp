@@ -110,7 +110,7 @@ static int wsaud_read_header(AVFormatContext *s)
     case 99:
         st->codecpar->codec_id = AV_CODEC_ID_ADPCM_IMA_WS;
         st->codecpar->bits_per_coded_sample = 4;
-        st->codecpar->bit_rate = channels * sample_rate * 4;
+        st->codecpar->bit_rate = (int64_t)channels * sample_rate * 4;
         break;
     default:
         avpriv_request_sample(s, "Unknown codec: %d", codec);

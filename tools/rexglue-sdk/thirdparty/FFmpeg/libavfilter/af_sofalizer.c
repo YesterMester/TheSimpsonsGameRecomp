@@ -774,8 +774,8 @@ static int load_data(AVFilterContext *ctx, int azim, int elev, float radius, int
     }
 
     /* get temporary IR for L and R channel */
-    data_ir_l = av_calloc(n_conv * n_samples, sizeof(*data_ir_l));
-    data_ir_r = av_calloc(n_conv * n_samples, sizeof(*data_ir_r));
+    data_ir_l = av_calloc((size_t)n_conv * n_samples, sizeof(*data_ir_l));
+    data_ir_r = av_calloc((size_t)n_conv * n_samples, sizeof(*data_ir_r));
     if (!data_ir_r || !data_ir_l) {
         ret = AVERROR(ENOMEM);
         goto fail;

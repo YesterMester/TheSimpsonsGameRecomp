@@ -223,7 +223,7 @@ static int idcin_read_header(AVFormatContext *s)
                                                       AV_CH_LAYOUT_MONO;
         st->codecpar->sample_rate = sample_rate;
         st->codecpar->bits_per_coded_sample = bytes_per_sample * 8;
-        st->codecpar->bit_rate = sample_rate * bytes_per_sample * 8 * channels;
+        st->codecpar->bit_rate = (int64_t)sample_rate * bytes_per_sample * 8 * channels;
         st->codecpar->block_align = idcin->block_align = bytes_per_sample * channels;
         if (bytes_per_sample == 1)
             st->codecpar->codec_id = AV_CODEC_ID_PCM_U8;

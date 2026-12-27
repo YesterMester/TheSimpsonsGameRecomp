@@ -400,7 +400,7 @@ static int argo_brp_read_packet(AVFormatContext *s, AVPacket *pkt)
         return AVERROR_INVALIDDATA;
 
     if (blk.stream_id == brp->basf.index) {
-        pkt->duration = ckhdr.num_samples * ckhdr.num_blocks;
+        pkt->duration = (int64_t)ckhdr.num_samples * ckhdr.num_blocks;
         pkt->pts      = av_rescale_rnd(blk.start_ms, ckhdr.sample_rate, 1000, AV_ROUND_UP);
     } else if (shdr->codec_id == BRP_CODEC_ID_BVID) {
         pkt->duration = av_rescale_rnd(1, st->duration, shdr->extradata.bvid.num_frames, AV_ROUND_UP);

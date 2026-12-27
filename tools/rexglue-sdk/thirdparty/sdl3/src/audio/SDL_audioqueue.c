@@ -537,8 +537,8 @@ const Uint8 *SDL_ReadFromAudioQueue(SDL_AudioQueue *queue,
     int src_channels = track->spec.channels;
     const int *src_map = track->chmap;
 
-    size_t src_frame_size = SDL_AUDIO_BYTESIZE(src_format) * src_channels;
-    size_t dst_frame_size = SDL_AUDIO_BYTESIZE(dst_format) * dst_channels;
+    size_t src_frame_size = (size_t)SDL_AUDIO_BYTESIZE(src_format) * src_channels;
+    size_t dst_frame_size = (size_t)SDL_AUDIO_BYTESIZE(dst_format) * dst_channels;
 
     size_t src_past_bytes = past_frames * src_frame_size;
     size_t src_present_bytes = present_frames * src_frame_size;
@@ -632,7 +632,7 @@ bool SDL_ResetAudioQueueHistory(SDL_AudioQueue *queue, int num_frames)
         return false;
     }
 
-    size_t length = num_frames * SDL_AUDIO_FRAMESIZE(track->spec);
+    size_t length = (size_t)num_frames * SDL_AUDIO_FRAMESIZE(track->spec);
     Uint8 *history_buffer = queue->history_buffer;
 
     if (queue->history_capacity < length) {

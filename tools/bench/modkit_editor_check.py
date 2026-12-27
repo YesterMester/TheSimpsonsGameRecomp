@@ -17,6 +17,58 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def check_asset_search():
+    from types import SimpleNamespace
+    from modkit_asset_store import AssetStore, LibraryIndex
+    from modkit_preview import GameLibrary
+
+    character = dict(id='npc-42', name='Professor Frink', source='frink_gamehub',
+                     native_class='MetaModel', category='Characters',
+                     locations=[dict(stream=r'Common\Actors.str', resource_id='abcd-1234')],
+                     objects=[0], object_count=1)
+    mesh = dict(id='mesh-9', name='Coffee pot', source='kitchen',
+                native_class='EARS_MESH', category='Models',
+                locations=[dict(stream='Props/pot.rws', container=False)])
+    data = dict(items=[character, mesh], categories=['Characters', 'Models'], errors=[],
+                objects=[dict(stream='SPR_HUB/zone01.str', guid='aa-bb-cc')])
+    store = SimpleNamespace(data=data, index=LibraryIndex(data))
+
+    def search(**filters):
+        return AssetStore.query(store, **filters)
+
+    result = search(text='1234 GameHub/FRINK aa_bb', folder='SPR_HUB',
+                    native_class='MetaModel', usage='linked')
+    assert result['folders'] == ['Common', 'Props', 'SPR_HUB']
+    assert result['total'] == 1 and result['items'][0]['id'] == 'npc-42'
+    assert not search(text='pot', folder='Common')['total']
+    assert search(usage='models', limit=1, offset=1)['items'][0]['id'] == 'mesh-9'
+    assert search(usage='unlinked')['total'] == search(usage='loose')['total'] == 1
+    assert search(category='Objects and characters')['total'] == 1
+    assert '_offline' not in mesh
+
+    browser = GameLibrary()
+    browser.offline_ready = True
+    browser.accept(search())
+    browser.items.setCurrentRow(0)
+    assert browser.current['id'] == 'npc-42'
+    for selector, value in ((browser.folder, 'Props'), (browser.kind, 'EARS_MESH'),
+                            (browser.usage, 'loose'), (browser.category, 'Models')):
+        selector.setCurrentIndex(selector.findData(value))
+    browser.search.setText('coffee_pot')
+    browser.offset = 80
+    browser.page(1)
+    assert browser.query() == dict(text='coffee_pot', category='Models', folder='Props',
+                                   native_class='EARS_MESH', usage='loose', offset=0, limit=80)
+    browser.accept(search(**browser.query()))
+    assert browser.current is None and browser.items.count() == 1
+    browser.search.setText('é' * 81)
+    assert browser.query()['text'] == 'é' * 80
+    browser.reset_filters()
+    assert browser.query() == dict(text='', category='', offset=0, limit=80)
+    assert not browser.debounce.isActive()
+    browser.close()
+
+
 def main():
     faulthandler.dump_traceback_later(60, exit=True)
     parser = argparse.ArgumentParser(description=__doc__); parser.add_argument('--output', type=Path, required=True)
@@ -30,6 +82,7 @@ def main():
     from PySide6.QtGui import QTextCursor
     from PySide6.QtTest import QTest
     application = QApplication([]); modkit_app.apply_theme(application)
+    check_asset_search()
     with tempfile.TemporaryDirectory(prefix='modkit-editor-') as name:
         base = Path(name); launch_dir = base / 'launcher'; launch_dir.mkdir()
         shutil.copy2(ROOT / 'launcher/launcher.py', launch_dir / 'launcher.py')

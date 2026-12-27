@@ -13,6 +13,7 @@
 #include "native_gpu_shader_control.h"
 #include "native_gpu_shader_coordinator.h"
 #include "native_gpu_buffer_coherency.h"
+#include "native_gpu_direct_draws.h"
 
 #include <rex/cvar.h>
 #include <rex/graphics/native_gpu_calls.h>
@@ -71,6 +72,15 @@ bool ShaderConstantsEnabled() {
                      rex::graphics::native_gpu_indirect::kCapability);
 }
 }  // namespace
+
+bool simpsons::native_gpu_calls::StateRangesEnabled() {
+  return StateEnabled();
+}
+
+bool simpsons::native_gpu_calls::DirectPacketEnabled(uint32_t capability) {
+  static const bool enabled = REXCVAR_GET(native_gpu_calls);
+  return enabled && (rex::graphics::native_gpu_calls::Capabilities() & capability) == capability;
+}
 
 REX_FUNC(sub_824415D0) {
   if (!CounterEventsEnabled() || !simpsons::native_gpu_calls::WriteBufferCoherency(ctx, base, true))

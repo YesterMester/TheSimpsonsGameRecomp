@@ -14,7 +14,21 @@ std::string Lower(std::string text) {
       c += 'a' - 'A';
   return text;
 }
-std::string Category(const std::string& name) {
+std::string Category(const std::string& name, std::string_view type = {}, std::string path = {}) {
+  // Extensions alone are ambiguous. For example, dialog aliases use .cha
+  // and RenderWare LOD meshes use .rws just like some world resources.
+  std::replace(path.begin(), path.end(), '\\', '/');
+  path = Lower(std::move(path));
+  if (path.find("/audio/") != std::string::npos) return "Audio";
+  if (type == "EARS_MESH") return "Models";
+  if (type == "MetaModel") {
+    if (path.find("/chars/") != std::string::npos) return "Characters";
+    if (path.find("/props/") != std::string::npos) return "Props";
+    if (path.find("/environs/") != std::string::npos) return "Environment objects";
+    return "Objects and characters";
+  }
+  if (type == "RCB") return "Controllers";
+
   const auto dot = name.rfind('.');
   const auto extension = dot == std::string::npos ? "" : Lower(name.substr(dot + 1));
   if (extension == "cha")
@@ -167,15 +181,15 @@ void AssetIndex::Scan(std::stop_token stop) {
             if (asset.name.empty()) {
               asset.name = resource.name;
               asset.source = resource.source;
-              asset.category = Category(resource.name);
+              asset.category = Category(resource.name, resource.native_class, resource.source);
               asset.native_name = resource.name;
               asset.native_class = resource.native_class;
-              if (resource.native_class == "MetaModel")
-                asset.category = "Objects and characters";
-              if (asset.category == "Objects and characters" || asset.category == "Models" ||
-                  asset.category == "Characters")
-                if (auto name = FriendlyAssetName(resource.name); !name.empty())
+              const bool character = asset.category == "Characters" || asset.category == "Controllers";
+              if (resource.native_class == "MetaModel" || asset.category == "Models" || character)
+                if (auto name = FriendlyAssetName(resource.name, character); !name.empty())
                   asset.name = std::move(name);
+              if (auto label = ModelPartName(resource.name, resource.source); !label.empty())
+                asset.name = std::move(label);
             }
             asset.locations.push_back({file.second, uint32_t(entry), resource.offset, resource.size,
                                        true, resource.resource_id});
@@ -199,21 +213,6 @@ void AssetIndex::Scan(std::stop_token stop) {
       if (state->files % 8 == 0)
         progress();
     }
-    std::map<std::string, std::vector<size_t>> resource_objects;
-    for (auto& object : state->objects)
-      if (object.model_resource.empty() && model_meshes.contains(object.fallback_resource))
-        object.model_resource = object.fallback_resource;
-    for (size_t i = 0; i < state->objects.size(); ++i) {
-      const auto& object = state->objects[i];
-      if (!object.model_resource.empty()) {
-        resource_objects[object.model_resource].push_back(i);
-        if (const auto meshes = model_meshes.find(object.model_resource); meshes != model_meshes.end())
-          for (const auto& mesh : meshes->second)
-            resource_objects[mesh].push_back(i);
-      }
-      if (!object.character_resource.empty())
-        resource_objects[object.character_resource].push_back(i);
-    }
     for (auto& [identity, asset] : assets) {
       asset.id = "asset:" + std::to_string(state->assets.size());
       for (const auto& location : asset.locations) {
@@ -223,13 +222,36 @@ void AssetIndex::Scan(std::stop_token stop) {
             state->native_resources.try_emplace(location.resource_id, state->assets.size());
         if (!inserted && found->second != state->assets.size())
           found->second = std::numeric_limits<size_t>::max();
+      }
+      ++state->categories[asset.category];
+      state->assets.push_back(std::move(asset));
+    }
+    // Only expand GUID relationships after resolving all identity collisions.
+    std::map<std::string, std::vector<size_t>> resource_objects;
+    for (auto& object : state->objects)
+      if (object.model_resource.empty() && state->FindNative(object.fallback_resource) &&
+          model_meshes.contains(object.fallback_resource))
+        object.model_resource = object.fallback_resource;
+    for (size_t i = 0; i < state->objects.size(); ++i) {
+      const auto& object = state->objects[i];
+      if (state->FindNative(object.model_resource)) {
+        resource_objects[object.model_resource].push_back(i);
+        if (const auto meshes = model_meshes.find(object.model_resource); meshes != model_meshes.end())
+          for (const auto& mesh : meshes->second)
+            resource_objects[mesh].push_back(i);
+      }
+      if (!object.character_resource.empty())
+        resource_objects[object.character_resource].push_back(i);
+    }
+    for (auto& asset : state->assets) {
+      for (const auto& location : asset.locations) {
+        if (location.resource_id.empty() || state->FindNative(location.resource_id) != &asset)
+          continue;
         if (const auto objects = resource_objects.find(location.resource_id); objects != resource_objects.end())
           asset.objects.insert(asset.objects.end(), objects->second.begin(), objects->second.end());
       }
       std::sort(asset.objects.begin(), asset.objects.end());
       asset.objects.erase(std::unique(asset.objects.begin(), asset.objects.end()), asset.objects.end());
-      ++state->categories[asset.category];
-      state->assets.push_back(std::move(asset));
     }
   } catch (const std::exception& exception) {
     error(exception.what());

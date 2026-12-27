@@ -241,8 +241,14 @@ final class AppUpdater {
     }
 
     private static long number(String text) {
-        try { return Long.parseLong(text.replaceAll("[^0-9].*$", "")); }
-        catch (NumberFormatException error) { return 0; }
+        long value = 0;
+        for (int i = 0; i < text.length(); i++) {
+            int digit = text.charAt(i) - '0';
+            if (digit < 0 || digit > 9) break;
+            if (value > (Long.MAX_VALUE - digit) / 10) return 0;
+            value = value * 10 + digit;
+        }
+        return value;
     }
 
     /** Android's installer reports here; it needs the user's confirmation first. */

@@ -51,8 +51,13 @@ Android preview, settings and player assignment in the game's own menus, two-pla
 in Springfield, cutscene skipping, mod packages and a separate desktop Modkit preview with
 translation tools. The debug menu also has experimental scene and character tools; NPC
 possession and full character ragdolls are unfinished. The
-[release notes](.github/release-notes.md) list everything, and the
 [character-tool notes](simpsons/re/native_ragdolls.md) describe what those tools do today.
+
+**0.0.7.2** adds widescreen, a field of view setting, SMAA, sharper story videos, outline and
+lighting controls, a photo mode with filters and a camera deadzone setting. It fixes the
+PlayStation button symbols, audio pops, resolution settings that did not stick and update checks
+that failed with a certificate error, and makes the game's culling native. The
+[release notes](.github/release-notes.md) list everything.
 
 ## Features
 
@@ -76,9 +81,13 @@ possession and full character ragdolls are unfinished. The
   Steam Deck and keyboard. Keyboard/mouse and a controller can share a two-player game.
 - Two-player split-screen free roam in Springfield, using the game's own co-op players and
   cameras. Episode and time-trial player limits remain as authored.
-- Render scaling, texture filtering, FXAA, CAS sharpening and FSR1 image scaling. Free camera,
+- Widescreen at the shape of your screen (16:10 on the Steam Deck, wider on phones and
+  ultrawide monitors), with a wider view instead of black bars.
+- Render scaling, texture filtering, FXAA and SMAA anti-aliasing, CAS sharpening, FSR1 image
+  scaling and FSR1 upscaling of the story videos. Free camera,
   photo mode, zoom, HUD hiding, ink-outline controls and cleaner character eyes are included.
-  Character tessellation and colour grading are optional Vulkan features.
+  Character tessellation is an optional Vulkan feature; the other graphics options draw the
+  same image on Vulkan, Direct3D 12 and Direct3D 11.
 - Native audio scheduling, mixer/decoder lifetime fixes and improved recovery under CPU load.
   Android folds centre-channel dialogue into stereo for phone speakers and headphones.
 - Original save slots and checkpoints, local backups and all 44 Xbox 360 achievements,
@@ -334,8 +343,28 @@ check decoded the same 175 MiB in 342 ms, compared with 595 ms for the original 
 42% less measured decoding time. Windows and Android performance measurements are pending.
 
 **Image quality.** FXAA anti-aliasing is on by default for new installs and smooths the
-cel-shading outlines at little cost. A render scale of 2x or 3x supersamples the whole image, which
-gives the outlines their cleanest look.
+cel-shading outlines at little cost. **SMAA** finds the edges' shapes and blends only
+along them: the black ink lines stay dark and crisp where FXAA softens them, for about 0.65 ms
+more a frame than FXAA at 1x on the Steam Deck (about 2 ms more at 2x). A render scale of 2x or 3x supersamples the whole image, which gives the
+outlines their cleanest look; anti-aliasing adds little there.
+
+**Story videos.** The cutscene videos are 1280×720. At a render scale of 2x or more, **Upscale
+cutscenes** (launcher: Graphics; in game: Options > Recomp settings > Graphics; off by default)
+upscales their brightness plane to the full resolution with AMD FSR 1 (edge-adaptive
+upscaling, then sharpening by **Cutscene sharpening**) before the game draws them, so their ink
+lines stay crisp instead of being stretched; colour and timing are the game's own. It costs
+about 3 ms a frame at 2x on the Steam Deck while a video plays, and nothing at 1x or in play.
+
+**Widescreen.** With **Widescreen** on (launcher: Display; in game: Options > Recomp settings >
+Display), the game renders at the shape of its window: 1280×800 on the Steam Deck, wider on
+phones and ultrawide monitors. Wider screens show more at the sides and taller ones more above
+and below; nothing of the original view is cut. The HUD sits at the screen's edges; the menus,
+the save and achievement screens and the story videos keep their original 16:9 shape in the
+middle (with the paused game, or black, around them). Touch and mouse follow the menus, and two
+players get side-by-side views of the right shape. The shape is chosen when the game starts.
+The Xbox 360's video memory limits the picture's size, so very wide (or tall) screens get
+slightly fewer lines than 720 (a 20:9 phone renders 1520×680, a 21:9 monitor 1568×656); the
+render resolution setting scales it as usual. It is off by default and requires a restart.
 
 **Steam Deck frame rates (0.0.7.0).** Measured on a Steam Deck LCD with the Linux package's
 default settings, except the frame rate (also in menus) unlocked and V-sync off, in a 1280×720
@@ -432,11 +461,20 @@ HUD and subtitles. These controls work while a level camera is running:
 | Zoom out, in | LB, RB | 1, 3 |
 | Reset zoom | Tap R3 | 2 |
 | Faster, slower | Hold A, X | Hold Shift, Ctrl |
+| Take a photo | D-pad down in photo mode | F10 (any time) |
+| Change the photo filter | D-pad left, right in photo mode | F11 |
 
-F6 and F8 can be rebound in the launcher's **Keyboard & mouse** section. In `simpsons.toml`,
+F6, F8, F10 and F11 can be rebound in the launcher's **Keyboard & mouse** section. In `simpsons.toml`,
 `freecam_speed` sets movement speed (5 by default), `freecam_hide_hud` controls HUD hiding in photo
 mode, and `freecam_game_follows` lets the game stream and cull from the free camera. Leaving a
 level releases the camera and its input lock.
+
+Photos are saved as PNG files at the render resolution (2560×1440 at 2x) in the `photos` folder of
+the user data folder; a notice on screen is cleared first and isn't in the photo.
+**Photo mode filter** (launcher: Graphics; in game: Options > Extras) chooses the look the photo mode
+starts with: None, Black and white, Sepia, Vintage (faded, warm, with grain), Noir, Vivid or Comic
+(printed colours with halftone dots). The filter shows only in photo mode and is in its photos.
+
 
 **Outlines and eyes.** The **Ink outlines** settings offer Hard (original), Soft and Off, a soft
 line strength slider, colour presets and a custom `RRGGBB` colour. **Characters' eyes** offers
@@ -446,6 +484,17 @@ to remove speckled shadows on eye whites. The settings are `ink_outlines`, `ink_
 the expected game data first and leaves an unsupported image untouched. Clean eyes and coloured
 outlines change shader microcode, so those variants are translated at runtime and can cause a
 first-use shader compilation pause. Black outlines retain the existing shader variants.
+**Lighting** (launcher: Lighting; in game: Options > Recomp settings > Graphics > Lighting;
+applied as you play) adjusts the game's own cel lighting as multiples of the original:
+**Character shadows** (`light_shadow_strength`, 0 to 3×: how dark the characters' shadows on the
+ground are), **Rim light** (`light_rim`, 0 to 4×: the light along the characters' edges) and
+**Scene light** (`light_scene`, 0.6 to 1.4×: the light on the scenery; characters keep their
+colours).
+**Line width** (`ink_line_weight`, 1× to 3×, applied as you play) widens the outlines:
+1× is the original one-pixel line, 2× gives bold cartoon outlines at any render scale (very fine
+details can fill in). The game's edge pass then samples farther, and in eight directions.
+**Sharp outlines** (`ink_line_sharp`, on by default, applied as you play) removes the grey blur
+around the lines at a render scale of 2× or more. At 1× the picture stays the original.
 
 **Character tessellation.** The launcher offers Off (the default), Low, Medium and High on
 Vulkan. It rounds supported skinned character meshes from their existing positions and normals,
@@ -454,7 +503,7 @@ GPU time. Unsupported shaders and meshes keep their original geometry; it does n
 to scenery or textures. This is experimental and has not been checked across the full campaign.
 The setting is `character_tessellation` and requires a restart.
 
-**Colour.** Vulkan offers Original (neutral), Vivid, Punchy, Soft and Custom looks. Custom exposes
+**Colour.** Original (neutral), Vivid, Punchy, Soft and Custom looks. Custom exposes
 vibrance, saturation, contrast and brightness. Vibrance raises muted colours more than vivid
 ones. The settings are `color_vibrance`, `color_saturation`, `color_contrast` and `color_brightness`;
 they require a restart. Colour grading shares the FXAA pass when it is enabled; without FXAA it
@@ -532,9 +581,8 @@ arming rates and intervals to the existing timer diagnostics.
   recovery and the Vulkan upload-memory fix still need measurements on Tensor and Snapdragon
   phones. The app requires a 4 KB memory-page kernel; rendering and suspend/resume need further
   testing. See [Android setup](android/README.md).
-- Full widescreen rendering is still in progress. Turning off letterboxing stretches the
-  original image. The development camera hook alone does not widen the game's render targets
-  or adapt its HUD and post-processing.
+- Widescreen is new and has been checked in Springfield, Neverquest and the menus, on Linux.
+  Windows and phones, and the rest of the campaign, still need play.
 
 ## Building from source
 
@@ -690,7 +738,7 @@ the current tree; experimental and preview features keep the limits described ab
 - [x] Recomp settings, player assignment, achievements, debug tools and mod pages in the game's
   own menus, with mouse/touch interaction and per-player font-based button prompts.
 - [x] Two-player free roam in Springfield and optional native cutscene-skip confirmation.
-- [x] Free camera/photo mode, ink and eye controls, Vulkan character tessellation and colour
+- [x] Free camera/photo mode, ink and eye controls, Vulkan character tessellation, colour
   grading, image scaling, sharpening and texture filtering.
 - [x] Native Linux launcher, Steam Deck Gaming Mode handling, safer Steam shortcut creation,
   extractor provenance checks and a source-built Windows launcher bootloader.
@@ -711,8 +759,8 @@ the current tree; experimental and preview features keep the limits described ab
   checkpoints and cutscenes across all renderers, native Windows drivers and Android GPUs.
 - [ ] **Performance.** Reduce GPU work at 2x/3x and in two-player scenes, compilation hitches
   and long frame times. Extend measured high-FPS correctness across the campaign.
-- [ ] **Full widescreen.** Complete render-target sizing, HUD, menus, post-processing and movie
-  framing for wider aspect ratios. The camera/culling hook is only one part of this.
+- [x] **Widescreen.** The render targets, camera, HUD, menus and videos follow the screen's shape
+  (see [widescreen.md](simpsons/re/widescreen.md)).
 - [ ] **All controller artwork.** Replace button names baked into pictures and finish
   two-player HUD ownership checks beyond the implemented font-based prompts.
 - [ ] **Android qualification.** Measure sustained Tensor and Snapdragon performance, audio,
@@ -785,6 +833,12 @@ under the BSD 3-Clause License, as is the Xenia code it derives from. XenonRecom
   sound when there is no audio device, and giving a new game the progress of the episodes before
   its start episode. The launcher's collapsible settings sections also
   come from his fork, including remembered open sections and Expand all / Collapse all.
-- Everyone who has contributed code: Gabry179, awemancba, tronuo0 and anasalialamgir.
+- [matas234](https://github.com/matas234), whose fork's clock and gameplay timing work is adapted
+  in 0.0.7.2, and MatasValiunas, who found why the PlayStation button symbols disappeared.
+- Everyone who has contributed code: Gabry179, awemancba, tronuo0, anasalialamgir and
+  Simon W. Jackson.
 - The libraries the runtime is built with: SDL3, Dear ImGui, glslang, SPIRV-Tools, FFmpeg, spdlog,
-  fmt and Tracy.
+  fmt and Tracy, [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I. Echevarria,
+  Belen Masia, Fernando Navarro and Diego Gutierrez for the SMAA option, and AMD
+  [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) for the
+  story video upscaling.

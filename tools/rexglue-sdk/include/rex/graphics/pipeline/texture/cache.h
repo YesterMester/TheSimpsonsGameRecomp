@@ -128,6 +128,24 @@ class TextureCache {
     const TextureBinding* binding = GetValidTextureBinding(fetch_constant_index);
     return binding ? binding->swizzled_signs : kSwizzledSignsUnsigned;
   }
+  // The size and format of a single-layer 2D texture bound for the current
+  // draw, for host processing of its contents before the draw (story video
+  // upscaling, video_upscale.h).
+  bool GetActiveTexture2DInfo(uint32_t fetch_constant_index, uint32_t& width_out,
+                              uint32_t& height_out, xenos::TextureFormat& format_out,
+                              bool& scaled_resolve_out) const {
+    const TextureBinding* binding = GetValidTextureBinding(fetch_constant_index);
+    if (!binding || !binding->texture ||
+        binding->key.dimension != xenos::DataDimension::k2DOrStacked ||
+        binding->key.GetDepthOrArraySize() != 1) {
+      return false;
+    }
+    width_out = binding->key.GetWidth();
+    height_out = binding->key.GetHeight();
+    format_out = binding->key.format;
+    scaled_resolve_out = binding->key.scaled_resolve != 0;
+    return true;
+  }
   bool IsActiveTextureResolutionScaled(uint32_t fetch_constant_index) const {
     const TextureBinding* binding = GetValidTextureBinding(fetch_constant_index);
     if (!binding) {

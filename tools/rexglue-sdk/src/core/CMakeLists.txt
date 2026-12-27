@@ -7,6 +7,7 @@ add_library(rexcore OBJECT
     bit_stream.cpp
     byte_stream.cpp
     clock.cpp
+    crash_report.cpp
     cvar.cpp
     exception_handler.cpp
     filesystem.cpp

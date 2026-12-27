@@ -21,6 +21,8 @@
 #include <rex/dbg.h>
 #include <rex/perf/counter.h>
 #include <rex/graphics/d3d12/command_processor.h>
+#include <rex/graphics/screen_filter.h>
+#include <rex/graphics/swap_post.h>
 #include <rex/graphics/d3d12/graphics_system.h>
 #include <rex/graphics/d3d12/shader.h>
 #include <rex/graphics/flags.h>
@@ -1759,6 +1761,8 @@ void D3D12CommandProcessor::ShutdownContext() {
   resources_for_deletion_.clear();
 
   fxaa_source_texture_submission_ = 0;
+  ShutdownSwapPost();
+  ShutdownVideoUpscale();
   fxaa_source_texture_.Reset();
 
   fxaa_extreme_pipeline_.Reset();
@@ -2086,7 +2090,19 @@ void D3D12CommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbu
         ID3D12Device* device = provider.GetDevice();
 
         SwapPostEffect swap_post_effect = GetActualSwapPostEffect();
-        bool use_fxaa = swap_post_effect == SwapPostEffect::kFxaa ||
+        // The Vulkan renderer's anti-aliasing, colour grading and photo mode
+        // filter passes (swap_post.cpp), for the same picture. Without them
+        // (no D3DCompiler_47.dll), the precompiled FXAA, also for SMAA.
+        const uint32_t screen_filter = rex_graphics_get_screen_filter();
+        bool use_swap_post =
+            (swap_post_effect != SwapPostEffect::kNone || swap_post::IsColorGradeEnabled() ||
+             screen_filter) &&
+            PrepareSwapPost(swap_post_effect, guest_output_width, guest_output_height);
+        if (!use_swap_post && swap_post_effect == SwapPostEffect::kSmaa) {
+          swap_post_effect = SwapPostEffect::kFxaa;
+        }
+        // Whether the gamma pass writes the intermediate image with the luma.
+        bool use_fxaa = use_swap_post || swap_post_effect == SwapPostEffect::kFxaa ||
                         swap_post_effect == SwapPostEffect::kFxaaExtreme;
         if (use_fxaa) {
           // Make sure the texture of the correct size is available for FXAA.
@@ -2123,6 +2139,7 @@ void D3D12CommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbu
               REXGPU_ERROR("Failed to create the FXAA input texture");
               swap_post_effect = SwapPostEffect::kNone;
               use_fxaa = false;
+              use_swap_post = false;
             }
           }
         }
@@ -2261,8 +2278,13 @@ void D3D12CommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbu
         uint32_t group_count_y = (guest_output_height + 7) / 8;
         deferred_command_list_.D3DDispatch(group_count_x, group_count_y, 1);
 
-        // Apply FXAA.
-        if (use_fxaa) {
+        if (use_swap_post) {
+          PushTransitionBarrier(apply_gamma_dest, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                                apply_gamma_dest_initial_state);
+          RecordSwapPost(swap_post_effect, guest_output_resource, guest_output_width,
+                         guest_output_height, screen_filter);
+        } else if (use_fxaa) {
+          // Apply FXAA.
           // Destination and source.
           ui::d3d12::util::DescriptorCpuGpuHandlePair fxaa_descriptors[2];
           if (!RequestOneUseSingleViewDescriptors(uint32_t(rex::countof(fxaa_descriptors)),
@@ -2805,6 +2827,12 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type, uint3
       vertex_shader->GetUsedTextureMaskAfterTranslation() |
       (pixel_shader != nullptr ? pixel_shader->GetUsedTextureMaskAfterTranslation() : 0);
   texture_cache_->RequestTextures(used_texture_mask);
+  // Story videos: their luma plane upscaled for the draw (video_upscale.cpp).
+  if (pixel_shader) {
+    PrepareVideoUpscale(*vertex_shader, *pixel_shader, normalized_depth_control);
+  } else {
+    video_upscale_fetch_constant_ = UINT32_MAX;
+  }
   memexport_ranges_.clear();
   if (memexport_used_vertex)
     draw_util::AddMemExportRanges(regs, *vertex_shader, memexport_ranges_);
@@ -2874,6 +2902,10 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type, uint3
     previous_viewport_key_ = viewport_key;
     previous_viewport_info_ = viewport_info;
     viewport_cache_valid_ = true;
+  }
+  if (host_render_targets_used) {
+    draw_util::ApplyHostDepthOffset(regs, primitive_polygonal, normalized_depth_control,
+                                    normalized_color_mask, viewport_info);
   }
 
   draw_util::Scissor scissor;
@@ -4856,6 +4888,12 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
                                                           texture_count_pixel))) {
       cbuffer_binding_descriptor_indices_pixel_.up_to_date = false;
     }
+    // A story video draw reads the upscaled luma plane, and the draw after it
+    // the texture cache's textures again (video_upscale.cpp).
+    if (texture_count_pixel &&
+        (video_upscale_fetch_constant_ != UINT32_MAX || video_upscale_bound_)) {
+      cbuffer_binding_descriptor_indices_pixel_.up_to_date = false;
+    }
 
     // Get sampler descriptor indices, write new samplers, and handle sampler
     // heap overflow if it happens.
@@ -5005,9 +5043,12 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
       for (size_t i = 0; i < texture_count_pixel; ++i) {
         const D3D12Shader::TextureBinding& texture = (*textures_pixel)[i];
         descriptor_indices[texture.bindless_descriptor_index] =
-            texture_cache_->GetActiveTextureBindlessSRVIndex(texture) -
+            (texture.fetch_constant == video_upscale_fetch_constant_ && !texture.is_signed
+                 ? video_upscale_output_bindless_index_
+                 : texture_cache_->GetActiveTextureBindlessSRVIndex(texture)) -
             uint32_t(SystemBindlessView::kUnboundedSRVsStart);
       }
+      video_upscale_bound_ = video_upscale_fetch_constant_ != UINT32_MAX;
       current_texture_layout_uid_pixel_ = texture_layout_uid_pixel;
       if (texture_count_pixel) {
         current_texture_srv_keys_pixel_.resize(
@@ -5040,6 +5081,7 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
         texture_count_pixel &&
         (!bindful_textures_written_pixel_ ||
          current_texture_layout_uid_pixel_ != texture_layout_uid_pixel ||
+         video_upscale_fetch_constant_ != UINT32_MAX || video_upscale_bound_ ||
          !texture_cache_->AreActiveTextureSRVKeysUpToDate(
              current_texture_srv_keys_pixel_.data(), textures_pixel->data(), texture_count_pixel));
     bool write_samplers_vertex = sampler_count_vertex && !bindful_samplers_written_vertex_;
@@ -5166,10 +5208,16 @@ bool D3D12CommandProcessor::UpdateBindings(const D3D12Shader* vertex_shader,
                   RootBindfulExtraParameterIndices::kUnavailable);
       gpu_handle_textures_pixel_ = view_gpu_handle;
       for (size_t i = 0; i < texture_count_pixel; ++i) {
-        texture_cache_->WriteActiveTextureBindfulSRV((*textures_pixel)[i], view_cpu_handle);
+        const D3D12Shader::TextureBinding& texture = (*textures_pixel)[i];
+        if (texture.fetch_constant == video_upscale_fetch_constant_ && !texture.is_signed) {
+          WriteVideoUpscaleOutputSRV(view_cpu_handle);
+        } else {
+          texture_cache_->WriteActiveTextureBindfulSRV(texture, view_cpu_handle);
+        }
         view_cpu_handle.ptr += descriptor_size_view;
         view_gpu_handle.ptr += descriptor_size_view;
       }
+      video_upscale_bound_ = video_upscale_fetch_constant_ != UINT32_MAX;
       current_texture_layout_uid_pixel_ = texture_layout_uid_pixel;
       current_texture_srv_keys_pixel_.resize(
           std::max(current_texture_srv_keys_pixel_.size(), size_t(texture_count_pixel)));

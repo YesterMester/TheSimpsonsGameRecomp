@@ -194,7 +194,7 @@ static int roq_read_packet(AVFormatContext *s,
                 roq->audio_channels    = st->codecpar->channels;
                 st->codecpar->sample_rate = RoQ_AUDIO_SAMPLE_RATE;
                 st->codecpar->bits_per_coded_sample = 16;
-                st->codecpar->bit_rate = st->codecpar->channels * st->codecpar->sample_rate *
+                st->codecpar->bit_rate = (int64_t)st->codecpar->channels * st->codecpar->sample_rate *
                     st->codecpar->bits_per_coded_sample;
                 st->codecpar->block_align = st->codecpar->channels * st->codecpar->bits_per_coded_sample;
             }

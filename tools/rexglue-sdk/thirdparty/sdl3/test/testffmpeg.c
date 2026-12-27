@@ -1213,7 +1213,7 @@ static void InterleaveAudio(AVFrame *frame, const SDL_AudioSpec *spec)
     int c, n;
     int samplesize = SDL_AUDIO_BYTESIZE(spec->format);
     int framesize = SDL_AUDIO_FRAMESIZE(*spec);
-    Uint8 *data = (Uint8 *)SDL_malloc(frame->nb_samples * framesize);
+    Uint8 *data = (Uint8 *)SDL_malloc((size_t)frame->nb_samples * framesize);
     if (!data) {
         return;
     }

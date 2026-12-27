@@ -598,7 +598,7 @@ static int config_input(AVFilterLink *inlink)
             return AVERROR(ENOMEM);
     }
 
-    s->weights = av_malloc(s->pr_height * linesize * sizeof(*s->weights));
+    s->weights = av_malloc((size_t)s->pr_height * linesize * sizeof(*s->weights));
     if (!s->weights)
         return AVERROR(ENOMEM);
     iweights = av_calloc(s->pr_height, linesize * sizeof(*iweights));
@@ -690,7 +690,7 @@ static int filter_slice(AVFilterContext *ctx,
     float *slice = s->slices[jobnr];
 
     // reset block sums
-    memset(slice, 0, (slice_h + s->bsize - 1) * dst_linesize * sizeof(*slice));
+    memset(slice, 0, (size_t)(slice_h + s->bsize - 1) * dst_linesize * sizeof(*slice));
 
     // block dct sums
     for (y = 0; y < slice_h; y += s->step) {

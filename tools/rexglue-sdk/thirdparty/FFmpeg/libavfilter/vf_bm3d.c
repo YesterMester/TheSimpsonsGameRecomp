@@ -717,8 +717,8 @@ static int filter_slice(AVFilterContext *ctx, void *arg, int jobnr, int nb_jobs)
                           (((height + block_step - 1) / block_step) * (jobnr + 1) / nb_jobs) * block_step;
     int i, j;
 
-    memset(sc->num, 0, width * height * sizeof(FFTSample));
-    memset(sc->den, 0, width * height * sizeof(FFTSample));
+    memset(sc->num, 0, (size_t)width * height * sizeof(FFTSample));
+    memset(sc->den, 0, (size_t)width * height * sizeof(FFTSample));
 
     for (j = slice_start; j < slice_end; j += block_step) {
         if (j > block_pos_bottom) {
@@ -800,8 +800,8 @@ static int config_input(AVFilterLink *inlink)
     for (i = 0; i < s->nb_threads; i++) {
         SliceContext *sc = &s->slices[i];
 
-        sc->num = av_calloc(FFALIGN(s->planewidth[0], s->block_size) * FFALIGN(s->planeheight[0], s->block_size), sizeof(FFTSample));
-        sc->den = av_calloc(FFALIGN(s->planewidth[0], s->block_size) * FFALIGN(s->planeheight[0], s->block_size), sizeof(FFTSample));
+        sc->num = av_calloc((size_t)FFALIGN(s->planewidth[0], s->block_size) * FFALIGN(s->planeheight[0], s->block_size), sizeof(FFTSample));
+        sc->den = av_calloc((size_t)FFALIGN(s->planewidth[0], s->block_size) * FFALIGN(s->planeheight[0], s->block_size), sizeof(FFTSample));
         if (!sc->num || !sc->den)
             return AVERROR(ENOMEM);
 
@@ -817,18 +817,18 @@ static int config_input(AVFilterLink *inlink)
                 return AVERROR(ENOMEM);
         }
 
-        sc->buffer = av_calloc(s->block_size * s->block_size * s->pgroup_size, sizeof(*sc->buffer));
-        sc->bufferz = av_calloc(s->block_size * s->block_size * s->pgroup_size, sizeof(*sc->bufferz));
-        sc->bufferh = av_calloc(s->block_size * s->block_size, sizeof(*sc->bufferh));
-        sc->bufferv = av_calloc(s->block_size * s->block_size, sizeof(*sc->bufferv));
+        sc->buffer = av_calloc((size_t)s->block_size * s->block_size * s->pgroup_size, sizeof(*sc->buffer));
+        sc->bufferz = av_calloc((size_t)s->block_size * s->block_size * s->pgroup_size, sizeof(*sc->bufferz));
+        sc->bufferh = av_calloc((size_t)s->block_size * s->block_size, sizeof(*sc->bufferh));
+        sc->bufferv = av_calloc((size_t)s->block_size * s->block_size, sizeof(*sc->bufferv));
         if (!sc->bufferh || !sc->bufferv || !sc->buffer || !sc->bufferz)
             return AVERROR(ENOMEM);
 
         if (s->mode == FINAL) {
-            sc->rbuffer = av_calloc(s->block_size * s->block_size * s->pgroup_size, sizeof(*sc->rbuffer));
-            sc->rbufferz = av_calloc(s->block_size * s->block_size * s->pgroup_size, sizeof(*sc->rbufferz));
-            sc->rbufferh = av_calloc(s->block_size * s->block_size, sizeof(*sc->rbufferh));
-            sc->rbufferv = av_calloc(s->block_size * s->block_size, sizeof(*sc->rbufferv));
+            sc->rbuffer = av_calloc((size_t)s->block_size * s->block_size * s->pgroup_size, sizeof(*sc->rbuffer));
+            sc->rbufferz = av_calloc((size_t)s->block_size * s->block_size * s->pgroup_size, sizeof(*sc->rbufferz));
+            sc->rbufferh = av_calloc((size_t)s->block_size * s->block_size, sizeof(*sc->rbufferh));
+            sc->rbufferv = av_calloc((size_t)s->block_size * s->block_size, sizeof(*sc->rbufferv));
             if (!sc->rbufferh || !sc->rbufferv || !sc->rbuffer || !sc->rbufferz)
                 return AVERROR(ENOMEM);
         }

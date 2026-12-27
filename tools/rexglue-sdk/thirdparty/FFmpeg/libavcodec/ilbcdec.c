@@ -955,7 +955,8 @@ static void do_plc(int16_t *plc_residual,      /* (o) concealed residual */
                    int16_t inlag,              /* (i) pitch lag */
                    ILBCContext *s)             /* (i/o) decoder instance */
 {
-    int16_t i, pick;
+    int i;
+    int16_t pick;
     int32_t cross, ener, cross_comp, ener_comp = 0;
     int32_t measure, max_measure, energy;
     int16_t max, cross_square_max, cross_square;

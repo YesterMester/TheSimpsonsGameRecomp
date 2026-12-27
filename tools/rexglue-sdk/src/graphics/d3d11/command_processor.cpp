@@ -1,4 +1,5 @@
 #include <rex/graphics/d3d11/command_processor.h>
+#include <rex/graphics/screen_filter.h>
 
 #include <rex/cvar.h>
 #include <rex/graphics/d3d11/graphics_system.h>
@@ -106,6 +107,7 @@ void D3D11CommandProcessor::ShutdownContext() {
   gpu_profiler_.reset();
   guest_draw_.reset();
   output_.reset();
+  ShutdownSwapPost();
   fxaa_write_.Reset();
   fxaa_read_.Reset();
   fxaa_image_.Reset();
@@ -312,7 +314,19 @@ void D3D11CommandProcessor::IssueSwap(uint32_t pointer, uint32_t width, uint32_t
         std::lock_guard lock(Device().context_mutex());
         auto& context = static_cast<ui::d3d11::D3D11Presenter::RefreshContext&>(base);
         auto effect = GetActualSwapPostEffect();
-        bool fxaa = effect == SwapPostEffect::kFxaa || effect == SwapPostEffect::kFxaaExtreme;
+        // The Vulkan renderer's anti-aliasing, colour grading and photo mode
+        // filter passes (swap_post.cpp), for the same picture. Without them,
+        // the precompiled FXAA, also for SMAA.
+        const uint32_t filter = rex_graphics_get_screen_filter();
+        const bool post = (effect != SwapPostEffect::kNone || swap_post::IsColorGradeEnabled() ||
+                           filter) &&
+                          PrepareSwapPost(effect, width, height);
+        if (!post && effect == SwapPostEffect::kSmaa) {
+          effect = SwapPostEffect::kFxaa;
+        }
+        // Whether the gamma pass writes the intermediate image with the luma.
+        bool fxaa =
+            post || effect == SwapPostEffect::kFxaa || effect == SwapPostEffect::kFxaaExtreme;
         context.SetIs8bpc(gamma_mode == 1 && !fxaa);
         draws_->Invalidate();
         if (fxaa && !PrepareFxaaImage(width, height, error))
@@ -321,6 +335,9 @@ void D3D11CommandProcessor::IssueSwap(uint32_t pointer, uint32_t width, uint32_t
                            height, {0, 0, width, height}, swizzle, gamma_mode, gamma.Get(), error,
                            fxaa))
           return false;
+        if (post)
+          return RecordSwapPost(effect, fxaa_read_.Get(), context.unordered_access(), width,
+                                height, filter, error);
         return !fxaa || output_->ApplyFxaa(fxaa_read_.Get(), context.unordered_access(), width,
                                            height, effect == SwapPostEffect::kFxaaExtreme, error);
       });
@@ -354,7 +371,7 @@ bool D3D11CommandProcessor::PrepareFxaaImage(uint32_t width, uint32_t height, st
   description.Width = width;
   description.Height = height;
   description.MipLevels = description.ArraySize = description.SampleDesc.Count = 1;
-  description.Format = DXGI_FORMAT_R16G16B16A16_UNORM;
+  description.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
   description.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
   Microsoft::WRL::ComPtr<ID3D11Texture2D> image;
   Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> read;

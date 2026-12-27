@@ -22,6 +22,11 @@
 #include "spawner.h"
 #include "spawn_sources.h"
 #include "assets.h"
+#include "asset_selection.h"
+#include "asset_query.h"
+
+#include <map>
+#include <set>
 #include "resource_id.h"
 
 #include <algorithm>
@@ -220,10 +225,12 @@ enum class Page {
   kEachAchievement,
   kSettings,
 };
+struct LibraryBrowser;
 struct Opened {
   Page page;
   std::string arg;
   List::State state;
+  std::shared_ptr<LibraryBrowser> browser;
 };
 // A deque: rows open pages while the current one is still being built.
 std::deque<Opened> g_stack;
@@ -234,16 +241,9 @@ int g_count = 0;  // index in kCounts
 uint32_t g_spawned = 0;
 int g_spooner_page = 0;
 int g_spooner_swap_page = 0;
-int g_npc_library_page = 0;
 int g_anim_clip_page = 0;
-int g_anim_library_page = 0;
-int g_anim_npc_pick = 0;
 std::shared_ptr<const simpsons::modkit::AssetSnapshot> g_assets;
-std::vector<size_t> g_asset_matches;
-std::string g_asset_filter, g_asset_search, g_asset_match_search;
-int g_asset_page = 0, g_asset_initial = 0, g_asset_match_initial = -1;
 int g_source_page = 0;
-int g_library_template_page = 0;
 struct LibrarySpawn {
   simpsons::modkit::AssetObject object;
   std::string label;
@@ -251,6 +251,7 @@ struct LibrarySpawn {
   uint32_t world = 0;
   uint64_t epoch = 0;
   std::chrono::steady_clock::time_point started;
+  bool play_as = false;
 };
 std::optional<LibrarySpawn> g_library_spawn;
 bool g_asset_edit = false;
@@ -272,7 +273,8 @@ void Status(std::string text) {
 }
 
 void Push(Page page, std::string arg = {}) {
-  g_stack.push_back({page, std::move(arg), {}});
+  if (g_asset_edit) { g_asset_edit = false; TakeText(false); }
+  g_stack.push_back({page, std::move(arg), {}, nullptr});
 }
 
 // Copies of a record in rows in front of the controlled player, each clear of
@@ -350,10 +352,10 @@ void MainPage(Frame& f, List& list) {
     debug_menu::SetCheats(!cheats);
     Status(!cheats ? "Cheats on" : "Cheats off");
   }
-  if (list.Submenu("Player", "God mode, health, power, play as any NPC, ragdolls and teleports"))
+  if (list.Submenu("Player", "God mode, health, power, play as NPC, ragdolls and teleports"))
     Push(Page::kPlayer);
-  if (list.Submenu("NPC costume preview",
-                   "Preview a loaded NPC costume; family controls and abilities stay unchanged",
+  if (list.Submenu("Play as NPC",
+                   "Use NPC animations with family controls and abilities",
                    true))
     Push(Page::kPlayAsNpc);
   if (list.Submenu("Spooner (map editor)",
@@ -425,8 +427,8 @@ void PlayerPage(Frame& f, List& list) {
     });
     Status("Power upgraded");
   }
-  if (list.Submenu("NPC costume preview",
-                   "Preview a loaded NPC costume; NPC abilities are not transferred",
+  if (list.Submenu("Play as NPC",
+                   "Use NPC animations with family controls and abilities",
                    true))
     Push(Page::kPlayAsNpc);
   if (avatar.active) {
@@ -434,6 +436,7 @@ void PlayerPage(Frame& f, List& list) {
     if (list.Action("Restore default Simpsons character",
                     "Return to your normal Simpsons family character and HUD portrait", true)) {
       RunOnGameThread([](PPCContext& ctx, uint8_t* base) {
+        if (g_library_spawn && g_library_spawn->play_as) g_library_spawn.reset();
         players::RestoreDefaultCharacter(ctx, base);
       });
       Status("Restored default Simpsons character");
@@ -684,8 +687,157 @@ void SourceArchivePage(Frame& f, List& list, const std::string& path) {
     });
 }
 
-void LibraryPage(Frame& f, List& list) {
-  (void)f;
+using simpsons::modkit::AssetQuery;
+
+struct SearchBox {
+  std::string text;
+  int initial = 0;
+  static constexpr std::string_view letters = "*ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+  bool Accept(std::string_view name) const {
+    if (!initial) return true;
+    if (name.empty()) return false;
+    auto c = name.front();
+    if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
+    return c == letters[initial];
+  }
+
+  bool Draw(Frame& f, List& list, std::string_view hint) {
+    const auto previous = text;
+    const auto before = initial;
+    if (list.Action(g_asset_edit ? "Finish typing" : "Search", hint, false,
+                    text.empty() ? "Any words" : text))
+      g_asset_edit = !g_asset_edit;
+    if (f.input.find) g_asset_edit = true;
+    if (g_asset_edit) {
+      if (text.size() + f.input.text.size() <= 160) text += f.input.text;
+      if (f.input.erase && !text.empty()) {
+        auto start = text.size() - 1;
+        while (start && (uint8_t(text[start]) & 0xC0) == 0x80) --start;
+        text.erase(start);
+      }
+      if (f.input.enter) g_asset_edit = false;
+    }
+    if (const auto change = list.Value("First letter", initial ? std::string(1, letters[initial]) : "Any",
+                                       "Use left or right to filter without typing"))
+      initial = (initial + change + int(letters.size())) % int(letters.size());
+    if ((!text.empty() || initial) && list.Action("Clear search")) {
+      text.clear();
+      initial = 0;
+      g_asset_edit = false;
+    }
+    TakeText(g_asset_edit, g_asset_edit);
+    return previous != text || before != initial;
+  }
+};
+
+bool CycleFilter(List& list, std::string_view label, int& selected,
+                 const std::vector<std::string>& choices) {
+  if (choices.size() <= 1) return false;
+  const auto step = list.Value(label, choices.at(selected));
+  if (step) selected = (selected + step + int(choices.size())) % int(choices.size());
+  return step != 0;
+}
+
+struct LibraryBrowser {
+  SearchBox search;
+  int use = 0, folder = 0, type = 0, page = 0;
+  std::vector<std::string> folders, types;
+  std::vector<size_t> matches;
+  std::map<uint32_t, std::string> classes;
+  uint64_t epoch = 0;
+  bool dirty = true;
+
+  int template_page = 0;
+
+  static void Open(std::string category, int filter = 0, SearchBox search = {}) {
+    auto browser = std::make_shared<LibraryBrowser>();
+    browser->use = filter;
+    browser->search = std::move(search);
+    Push(Page::kLibraryCategory, std::move(category));
+    g_stack.back().browser = std::move(browser);
+  }
+
+  static std::string_view Folder(std::string_view stream) {
+    return stream.substr(0, stream.find_first_of("/\\"));
+  }
+
+  void Init(const uint8_t* base) {
+    classes = spawner::PlaceableClasses(base);
+    epoch = spawner::WorldEpoch();
+    std::set<std::string> roots, kinds;
+    auto add = [&](const std::string& path) {
+      if (path.find_first_of("/\\") != std::string::npos)
+        roots.emplace(Folder(path));
+    };
+    for (const auto& asset : g_assets->assets) {
+      if (!asset.native_class.empty()) kinds.insert(asset.native_class);
+      for (const auto& where : asset.locations) add(where.stream);
+    }
+    for (const auto& obj : g_assets->objects) add(obj.stream);
+    folders = {"All folders"};
+    folders.insert(folders.end(), roots.begin(), roots.end());
+    types = {"All types"};
+    types.insert(types.end(), kinds.begin(), kinds.end());
+    dirty = true;
+  }
+
+  bool InFolder(const std::string& path) const {
+    return !folder || Folder(path) == folders[folder];
+  }
+
+  bool Definition(const simpsons::modkit::AssetObject& object) const {
+    const auto it = classes.find(object.hash);
+    return !object.guid.empty() && InFolder(object.stream) && it != classes.end() &&
+           (use != 2 || spawner::IsAvatarClass(it->second));
+  }
+
+  void Filter(const std::string& category) {
+    matches.clear();
+    const AssetQuery query(search.text);
+    for (size_t i = 0; i < g_assets->assets.size(); ++i) {
+      const auto& asset = g_assets->assets[i];
+      if (!AssetQuery::Category(asset, category) || !search.Accept(asset.name) ||
+          (type && asset.native_class != types[type])) continue;
+      bool located = false, loose = false;
+      for (const auto& location : asset.locations) {
+        located |= InFolder(location.stream);
+        loose |= !location.container && InFolder(location.stream);
+      }
+      bool supported = false, linked = false;
+      std::string names;
+      for (auto id : asset.objects) {
+        if (id >= g_assets->objects.size()) continue;
+        const auto& object = g_assets->objects[id];
+        if (!InFolder(object.stream)) continue;
+        linked = true;
+        if (!Definition(object)) continue;
+        // In action shortcuts show a model once, without duplicate rows for each
+        // LOD and controller. Explicit type or category searches keep the parts.
+        if ((use == 1 || use == 2) && category.empty() && !type &&
+            asset.native_class != "MetaModel" && !object.model_resource.empty()) {
+          const auto* model = g_assets->FindNative(object.model_resource);
+          if (model && model->native_class == "MetaModel" &&
+              std::binary_search(model->objects.begin(), model->objects.end(), id))
+            continue;
+        }
+        supported = true;
+        if (!query.Empty()) names += " " + classes.at(object.hash);
+      }
+      if ((!located && !linked) || ((use == 1 || use == 2) && !supported) ||
+          (use == 3 && !linked) || (use == 4 && supported) || (use == 5 && !loose)) continue;
+      if (!query.Empty() && !query.Matches(AssetQuery::IndexText(*g_assets, asset) + names)) continue;
+      matches.push_back(i);
+    }
+    std::stable_sort(matches.begin(), matches.end(), [](size_t a, size_t b) {
+      return g_assets->assets[a].name < g_assets->assets[b].name;
+    });
+    page = 0;
+    dirty = false;
+  }
+};
+
+void LibraryPage(Frame&, List& list) {
   g_assets = spawner::Library();
   if (!g_assets->ready) {
     list.Info("Building game-wide library", fmt::format("{} / {} files", g_assets->files, g_assets->total_files));
@@ -693,83 +845,116 @@ void LibraryPage(Frame& f, List& list) {
     return;
   }
   list.Info("Across all episodes", fmt::format("{} assets", g_assets->assets.size()));
+  if (list.Submenu("Search all assets", "Search names, native classes, source folders and IDs"))
+    LibraryBrowser::Open("");
+  if (list.Submenu("Spawnable objects", "Only definitions with supported object classes"))
+    LibraryBrowser::Open("", 1);
+  if (list.Submenu("NPCs for Play As", "Only linked NPC, enemy and boss definitions"))
+    LibraryBrowser::Open("", 2);
   for (const auto& [category, count] : g_assets->categories)
-    if (list.Submenu(fmt::format("{} ({})", category, count), "Browse the complete installed game and mod library")) {
-      g_asset_filter.clear();
-      g_asset_search.clear();
-      g_asset_page = g_asset_initial = 0;
-      Push(Page::kLibraryCategory, category);
-    }
+    if (list.Submenu(fmt::format("{} ({})", category, count), "Browse the complete installed game and mod library"))
+      LibraryBrowser::Open(category);
   if (!g_assets->errors.empty()) list.Info("Files needing inspection", std::to_string(g_assets->errors.size()));
 }
 
 void LibraryCategoryPage(Frame& f, List& list, const std::string& category) {
-  if (!g_assets || !g_assets->ready) { list.Info("Open the library again"); return; }
-  if (list.Action(g_asset_edit ? "Finish typing" : "Search names and paths",
-                  "Type with a keyboard; Return finishes. The letter and page controls also work with touch and controllers.",
-                  false, g_asset_search.empty() ? "All names" : g_asset_search)) g_asset_edit = !g_asset_edit;
-  if (f.input.find) g_asset_edit = true;
-  if (g_asset_edit) {
-    if (g_asset_search.size() + f.input.text.size() <= 160) g_asset_search += f.input.text;
-    if (f.input.erase && !g_asset_search.empty()) {
-      auto start = g_asset_search.size() - 1;
-      while (start && (uint8_t(g_asset_search[start]) & 0xC0) == 0x80) --start;
-      g_asset_search.erase(start);
-    }
-    if (f.input.enter) g_asset_edit = false;
+  if (!g_assets || !g_assets->ready) {
+    g_assets = spawner::Library();
+    if (!g_assets || !g_assets->ready) { list.Info("Indexing game library…"); return; }
   }
-  TakeText(g_asset_edit, g_asset_edit);
-  constexpr std::string_view letters = "*ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  if (const auto change = list.Value("Names beginning with", g_asset_initial ? std::string(1, letters[g_asset_initial]) : "Any",
-                                     "Filter without typing; arrows and taps change the letter"))
-    g_asset_initial = std::clamp(g_asset_initial + change, 0, int(letters.size()) - 1);
-  if (!g_asset_search.empty() && list.Action("Clear search")) { g_asset_search.clear(); g_asset_edit = false; }
-  if (g_asset_filter != category || g_asset_match_search != g_asset_search || g_asset_match_initial != g_asset_initial) {
-    g_asset_filter = category;
-    g_asset_match_search = g_asset_search;
-    g_asset_match_initial = g_asset_initial;
-    g_asset_page = 0;
-    g_asset_matches.clear();
-    auto lower = [](std::string text) {
-      for (char& c : text) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-      return text;
-    };
-    const auto needle = lower(g_asset_search);
-    for (size_t i = 0; i < g_assets->assets.size(); ++i) {
-      const auto& asset = g_assets->assets[i];
-      if (asset.category != category) continue;
-      if (g_asset_initial && (asset.name.empty() || lower(asset.name.substr(0, 1))[0] != char(std::tolower(letters[g_asset_initial])))) continue;
-      if (!needle.empty() && lower(asset.name + " " + asset.native_name + " " + asset.source).find(needle) == std::string::npos) continue;
-      g_asset_matches.push_back(i);
-    }
+  const auto browser = g_stack.back().browser;
+  if (!browser) return;
+  auto& b = *browser;
+  if (b.folders.empty() || b.epoch != spawner::WorldEpoch()) b.Init(f.base);
+  b.dirty |= b.search.Draw(f, list, "Match all words in names, classes, paths or IDs. Press Return to finish.");
+  static const std::vector<std::string> uses = {
+      "All assets", "Spawnable", "Play as NPC", "Linked to objects", "No spawn adapter", "Loose files"};
+  b.dirty |= CycleFilter(list, "Use", b.use, uses);
+  b.dirty |= CycleFilter(list, "Episode or folder", b.folder, b.folders);
+  b.dirty |= CycleFilter(list, "Resource type", b.type, b.types);
+  if ((b.use || b.folder || b.type || b.search.initial || !b.search.text.empty()) &&
+      list.Action("Reset all filters")) {
+    b.use = b.folder = b.type = 0;
+    b.search = {};
+    b.dirty = true;
+    g_asset_edit = false;
+    TakeText(false);
   }
+  if (b.dirty) b.Filter(category);
   constexpr size_t per_page = 40;
-  const int pages = std::max(1, int((g_asset_matches.size() + per_page - 1) / per_page));
-  if (const auto change = list.Value("Page", fmt::format("{} / {}", g_asset_page + 1, pages), "Arrows or taps browse the results"))
-    g_asset_page = std::clamp(g_asset_page + change, 0, pages - 1);
-  list.Divider(fmt::format("{} matches", g_asset_matches.size()));
-  const size_t start = size_t(g_asset_page) * per_page;
-  for (size_t row = start; row < std::min(start + per_page, g_asset_matches.size()); ++row) {
-    const auto index = g_asset_matches[row];
+  const int pages = std::max(1, int((b.matches.size() + per_page - 1) / per_page));
+  if (pages > 1)
+    if (const auto change = list.Value("Page", fmt::format("{} / {}", b.page + 1, pages)))
+      b.page = (b.page + change + pages) % pages;
+  list.Divider(fmt::format("{} · {} matches", category.empty() ? "All categories" : category, b.matches.size()));
+  if (b.matches.empty()) list.Info("No matches", "Clear search or reset filters to widen the search");
+  const size_t start = size_t(b.page) * per_page;
+  for (size_t row = start; row < std::min(start + per_page, b.matches.size()); ++row) {
+    const auto index = b.matches[row];
     const auto& asset = g_assets->assets[index];
-    if (list.Submenu(asset.name, asset.source.empty() ? asset.locations.front().stream : asset.source))
+    const auto& file = asset.native_name.empty() ? asset.source : asset.native_name;
+    std::string label = asset.name;
+    if (file != asset.name && !file.empty()) label += " · " + file;
+    const auto help = fmt::format("{} · {} definitions · {}", asset.category, asset.objects.size(),
+                                  asset.locations.empty() ? asset.source : asset.locations.front().stream);
+    if (list.Submenu(label, help)) {
+      b.template_page = 0;
       Push(Page::kLibraryAsset, std::to_string(index));
+      g_stack.back().browser = browser;
+    }
   }
+}
+
+void RequestAvatar(const simpsons::modkit::AssetObject& object, const std::string& label) {
+  RunOnGameThread([object, label](PPCContext& ctx, uint8_t* base) {
+    if (g_library_spawn) {
+      Status("Already preparing " + g_library_spawn->label);
+      return;
+    }
+    if (const auto item = spawner::FindTemplate(base, object.guid, object.hash);
+        item && (object.model_resource.empty() || object.model_resource == item->model_resource)) {
+      Status(players::PlayAsNpc(ctx, base, *item) ? "Playing as " + item->name
+                                                  : "Could not switch to " + label);
+      return;
+    }
+    if (object.stream.empty() || !spawn_sources::Request(object.stream)) {
+      Status("Could not load the source for " + label);
+      return;
+    }
+    g_library_spawn = LibrarySpawn{object, label, 1,
+        simpsons::LoadGuestU32(base, 0x82D08BEC), spawner::WorldEpoch(),
+        std::chrono::steady_clock::now(), true};
+    Status("Loading " + label);
+  });
+}
+
+bool AvatarDefinition(size_t asset_index, const simpsons::modkit::AssetObject& object,
+                      const std::map<uint32_t, std::string>& classes) {
+  const auto it = classes.find(object.hash);
+  return it != classes.end() && spawner::IsAvatarClass(it->second) &&
+         simpsons::modkit::LibraryTemplateMatches(*g_assets, asset_index,
+             object.guid, object.hash, object.model_resource);
 }
 
 void LibraryAssetPage(Frame& f, List& list, const std::string& index) {
   if (!g_assets)
     return;
+  const auto browser = g_stack.back().browser;
+  if (!browser) return;
+  if (browser->epoch != spawner::WorldEpoch()) browser->Init(f.base);
   const auto position = std::stoul(index);
   if (position >= g_assets->assets.size()) return;
   const auto& asset = g_assets->assets[position];
   list.Info(asset.category, asset.name);
+  if (!asset.native_class.empty()) list.Info("Resource type", asset.native_class);
+  list.Info("Library ID", asset.id);
   if (!asset.native_name.empty() && asset.native_name != asset.name)
     list.Info("Resource name", asset.native_name);
   if (!asset.source.empty()) list.Info("Source asset", asset.source);
   list.Info("Used in", fmt::format("{} stream locations", asset.locations.size()));
   for (size_t i = 0; i < std::min<size_t>(asset.locations.size(), 12); ++i) {
     const auto& location = asset.locations[i];
+    if (!location.resource_id.empty()) list.Info("Resource ID", location.resource_id);
     list.Info(location.stream, location.container ? fmt::format("Entry {} + {:X}", location.entry, location.offset) : "Game file");
   }
   list.Divider("Spawning");
@@ -782,25 +967,19 @@ void LibraryAssetPage(Frame& f, List& list, const std::string& index) {
                                                item->record.hash), item);
   std::vector<size_t> definitions;
   for (const auto candidate : asset.objects)
-    if (candidate < g_assets->objects.size() && classes.contains(g_assets->objects[candidate].hash))
+    if (candidate < g_assets->objects.size() &&
+        browser->Definition(g_assets->objects[candidate]) &&
+        classes.contains(g_assets->objects[candidate].hash))
       definitions.push_back(candidate);
-  if (definitions.empty() && !asset.locations.empty()) {
-    const std::string& primary_stream = asset.locations.front().stream;
-    for (size_t i = 0; i < g_assets->objects.size() && definitions.size() < 24; ++i) {
-      const auto& obj = g_assets->objects[i];
-      if (obj.stream == primary_stream && classes.contains(obj.hash))
-        definitions.push_back(i);
-    }
-  }
   if (!definitions.empty()) {
     constexpr size_t page_size = 20;
     const int pages = std::max(1, int((definitions.size() + page_size - 1) / page_size));
-    g_library_template_page = std::clamp(g_library_template_page, 0, pages - 1);
+    browser->template_page = std::clamp(browser->template_page, 0, pages - 1);
     if (pages > 1)
       if (const auto change = list.Value("Object variants",
-                                         fmt::format("{} / {}", g_library_template_page + 1, pages)))
-        g_library_template_page = std::clamp(g_library_template_page + change, 0, pages - 1);
-    const auto first = size_t(g_library_template_page) * page_size;
+                                         fmt::format("{} / {}", browser->template_page + 1, pages)))
+        browser->template_page = std::clamp(browser->template_page + change, 0, pages - 1);
+    const auto first = size_t(browser->template_page) * page_size;
     for (auto row = first; row < std::min(first + page_size, definitions.size()); ++row) {
       const auto& object = g_assets->objects[definitions[row]];
       const auto existing = resident_templates.find({object.guid, object.hash});
@@ -810,13 +989,18 @@ void LibraryAssetPage(Frame& f, List& list, const std::string& index) {
       const auto* model = g_assets->FindNative(object.model_resource);
       const auto label = model ? model->name : asset.name;
       const auto& type = classes.at(object.hash);
-      const auto title = fmt::format("{} {}", resident ? "Spawn" : "Load and spawn", label);
+      const auto variant = fmt::format("{} · {} · {} · {}", label, type, LibraryBrowser::Folder(object.stream),
+                                       object.guid.substr(object.guid.size() > 8 ? object.guid.size() - 8 : 0));
+      const auto title = fmt::format("{} {}", resident ? "Spawn" : "Load and spawn", variant);
       const auto help = fmt::format("{} — {}. Definition {}. Uses its original object data and "
                                      "native resource dependencies.", type, object.stream, object.guid);
       if (g_library_spawn) {
         list.Info("Preparing object", g_library_spawn->label);
         break;
       }
+      if (AvatarDefinition(position, object, classes) &&
+          list.Action("Play as " + variant, help, true, type))
+        RequestAvatar(object, label);
       if (list.Action(title, help, true, type)) {
         if (resident) {
           Spawn(resident->record, kCounts[g_count], resident->category == "Vehicles", label);
@@ -859,49 +1043,11 @@ void LibraryAssetPage(Frame& f, List& list, const std::string& index) {
     list.Info(asset.objects.empty() ? "No placeable object definition uses this resource"
                                     : "This resource's object classes need a native spawn adapter");
   }
-  if (asset.category == "Characters" || asset.category == "Objects and characters" ||
-      !definitions.empty()) {
-    if (list.Action("Play as " + asset.name,
-                    "Switch into this NPC as your playable character with animations, abilities "
-                    "and corner HUD portrait",
-                    true)) {
-      RunOnGameThread([position, name = asset.name](PPCContext& ctx, uint8_t* base) {
-        if (players::PlayAsLibraryNpc(ctx, base, position))
-          Status("Playing as " + name);
-        else
-          Status("Loading NPC stream for " + name + "...");
-      });
-    }
-  }
   if (asset.category == "Animations" || asset.category == "Characters" ||
-      asset.category == "Objects and characters") {
-    list.Divider("Animation Playback");
-    constexpr const char* kTargetLabels[] = {
-        "Current Character", "Spawn Selected NPC", "Original NPC Tied to Animation"};
-    const int mode_idx = int(spawner::GetAnimTargetMode());
-    if (const int change = list.Value(
-            "Play target", kTargetLabels[std::clamp(mode_idx, 0, 2)],
-            "Play on your current character, spawn an NPC, or spawn the original NPC tied to this "
-            "animation",
-            true)) {
-      const int next = (mode_idx + change + 3) % 3;
-      spawner::SetAnimTargetMode(static_cast<spawner::AnimTargetMode>(next));
-    }
-    const bool loop_anim = spawner::AnimLoopEnabled();
-    if (list.Toggle("Loop animation", loop_anim, "Repeat the animation continuously on loop", true))
-      spawner::SetAnimLoopEnabled(!loop_anim);
-    if (list.Action("Play animation: " + asset.name,
-                    "Plays this animation on the selected target (loads its source stream if "
-                    "needed)",
-                    true)) {
-      RunOnGameThread([position, name = asset.name](PPCContext& ctx, uint8_t* base) {
-        if (spawner::PlayAnimationFromLibrary(ctx, base, position, spawner::GetAnimTargetMode(),
-                                              spawner::AnimLoopEnabled()))
-          Status("Playing animation: " + name);
-        else
-          Status("Could not play animation " + name);
-      });
-    }
+      asset.category == "Controllers") {
+    if (list.Submenu("Browse playable clips",
+                     "Inspect the selected actor's loaded bank. An archive is not a single clip."))
+      Push(Page::kAnimations);
   }
   if (!definitions.empty()) {
     const auto source = spawn_sources::Get();
@@ -917,11 +1063,17 @@ void LibraryAssetPage(Frame& f, List& list, const std::string& index) {
 
 void SpawnCategoryPage(Frame& f, List& list, const std::string& category) {
   const auto& catalog = spawner::Catalog(f.base);
+  static SearchBox search;
+  static std::string previous_category;
+  if (previous_category != category) { search = {}; previous_category = category; }
+  search.Draw(f, list, "Find a loaded object by name, class or model ID");
+  const AssetQuery query(search.text);
   if (category == "People" || category == "Enemies")
     list.Info("NPC AI", "Native behavior; controller suspension is not supported yet");
   bool any = false;
   for (const auto& spawnable : catalog) {
-    if (spawnable.category != category)
+    if (spawnable.category != category || !search.Accept(spawnable.name) ||
+        !query.Matches(spawnable.name + " " + spawnable.record.name + " " + spawnable.model_resource))
       continue;
     any = true;
     const std::string help = fmt::format(
@@ -936,7 +1088,7 @@ void SpawnCategoryPage(Frame& f, List& list, const std::string& category) {
     }
   }
   if (!any)
-    list.Info("None of these are loaded here now");
+    list.Info("No matching objects loaded here");
 }
 
 void PlayAsNpcPage(Frame& f, List& list) {
@@ -947,6 +1099,7 @@ void PlayAsNpcPage(Frame& f, List& list) {
     if (list.Action("Restore default Simpsons character",
                     "Switch back to your normal Simpsons character and HUD icon", true)) {
       RunOnGameThread([](PPCContext& ctx, uint8_t* base) {
+        if (g_library_spawn && g_library_spawn->play_as) g_library_spawn.reset();
         players::RestoreDefaultCharacter(ctx, base);
       });
       Status("Restored default Simpsons character");
@@ -955,17 +1108,39 @@ void PlayAsNpcPage(Frame& f, List& list) {
     list.Info("Current character", "Default Simpsons Family");
   }
 
+  if (g_library_spawn && g_library_spawn->play_as) {
+    list.Info("Preparing NPC", g_library_spawn->label);
+    if (list.Action("Cancel switch", "Keep your current character", true)) {
+      g_library_spawn.reset();
+      Status("NPC switch canceled");
+    }
+  }
+  static SearchBox search;
+  static int group = 0;
+  static const std::vector<std::string> groups = {"All NPCs", "People", "Enemies", "Bosses"};
+  search.Draw(f, list, "Search loaded NPC names and classes");
+  CycleFilter(list, "Group", group, groups);
+  const AssetQuery query(search.text);
+  if (list.Submenu("Find NPCs in all episodes", "Search supported NPC definitions by name, folder or ID")) {
+    g_assets = spawner::Library();
+    LibraryBrowser::Open("", 2, search);
+  }
   list.Divider("Loaded NPCs & Enemies in This Level");
   const auto& catalog = spawner::Catalog(f.base);
   bool any_resident = false;
   for (const auto& spawnable : catalog) {
-    if (spawnable.category != "People" && spawnable.category != "Enemies")
+    if (spawnable.category != "People" && spawnable.category != "Enemies" &&
+        spawnable.category != "Bosses")
+      continue;
+    if ((group && groups[group] != spawnable.category) || !search.Accept(spawnable.name) ||
+        !query.Matches(spawnable.name + " " + spawnable.record.name + " " + spawnable.category))
       continue;
     any_resident = true;
     if (list.Action("Play as " + spawnable.name,
-                    "Experimental costume clone over the controlled family character",
+                    "Use this actor's own movement clips with family controls",
                     true, spawnable.category)) {
       RunOnGameThread([spawnable](PPCContext& ctx, uint8_t* base) {
+        if (g_library_spawn && g_library_spawn->play_as) g_library_spawn.reset();
         if (players::PlayAsNpc(ctx, base, spawnable))
           Status("Now playing as " + spawnable.name);
         else
@@ -974,45 +1149,7 @@ void PlayAsNpcPage(Frame& f, List& list) {
     }
   }
   if (!any_resident)
-    list.Info("No NPC templates resident yet — choose from the game-wide catalog below");
-
-  list.Divider("All NPCs Across the Game Library");
-  g_assets = spawner::Library();
-  if (!g_assets || !g_assets->ready) {
-    list.Info("Scanning game library...",
-              g_assets ? fmt::format("{} / {} files", g_assets->files, g_assets->total_files) : "");
-    return;
-  }
-  std::vector<size_t> npc_assets;
-  for (size_t i = 0; i < g_assets->assets.size(); ++i) {
-    const auto& a = g_assets->assets[i];
-    if (a.category == "Characters" || a.category == "Objects and characters")
-      npc_assets.push_back(i);
-  }
-  constexpr size_t per_page = 30;
-  const int pages = std::max(1, int((npc_assets.size() + per_page - 1) / per_page));
-  g_npc_library_page = std::clamp(g_npc_library_page, 0, pages - 1);
-  if (pages > 1) {
-    if (const int change = list.Value("Library NPC page",
-                                      fmt::format("{} / {}", g_npc_library_page + 1, pages),
-                                      "Browse all NPCs across every episode"))
-      g_npc_library_page = std::clamp(g_npc_library_page + change, 0, pages - 1);
-  }
-  const size_t start = size_t(g_npc_library_page) * per_page;
-  for (size_t row = start; row < std::min(start + per_page, npc_assets.size()); ++row) {
-    const size_t idx = npc_assets[row];
-    const auto& asset = g_assets->assets[idx];
-    if (list.Action("Play as " + asset.name,
-                    "Loads this NPC's stream if needed and switches you into them", true,
-                    asset.native_name)) {
-      RunOnGameThread([idx, name = asset.name](PPCContext& ctx, uint8_t* base) {
-        if (players::PlayAsLibraryNpc(ctx, base, idx))
-          Status("Playing as " + name);
-        else
-          Status("Loading NPC stream for " + name + "...");
-      });
-    }
-  }
+    list.Info("No matching NPCs loaded here", "Try all episodes or clear the filters");
 }
 
 void SpoonerPage(Frame& f, List& list) {
@@ -1213,17 +1350,15 @@ void SpoonerSwapPage(Frame& f, List& list) {
 }
 
 void AnimationsPage(Frame& f, List& list) {
-  constexpr const char* kTargetLabels[] = {
-      "Current Character", "Spawn Selected NPC", "Original NPC Tied to Animation"};
-  const int mode_idx = int(spawner::GetAnimTargetMode());
-  if (const int change = list.Value(
-          "Play target", kTargetLabels[std::clamp(mode_idx, 0, 2)],
-          "Play on your current character, spawn a chosen NPC, or spawn the original NPC tied to "
-          "the animation",
-          true)) {
-    const int next = (mode_idx + change + 3) % 3;
-    spawner::SetAnimTargetMode(static_cast<spawner::AnimTargetMode>(next));
-  }
+  static SearchBox search;
+  static int group = 0;
+  static uint32_t previous_target = 0;
+  static const std::vector<std::string> groups = {
+      "All clips", "Movement", "Idle", "Jump and fall", "Attacks", "Damage", "Other"};
+  if (search.Draw(f, list, "Search clip names or hexadecimal keys, for example jump land"))
+    g_anim_clip_page = 0;
+  if (CycleFilter(list, "Action", group, groups)) g_anim_clip_page = 0;
+  const AssetQuery query(search.text);
   const bool loop = spawner::AnimLoopEnabled();
   if (list.Toggle("Loop animation", loop, "Repeat played animations continuously on loop", true))
     spawner::SetAnimLoopEnabled(!loop);
@@ -1234,17 +1369,17 @@ void AnimationsPage(Frame& f, List& list) {
   if (const auto sel = spawner::SpoonerSelectedInfo(f.ctx, f.base); sel && sel->entity) {
     target_entity = sel->entity;
     target_label = "Spooner: " + sel->name;
-  } else if (players::ActiveNpcAvatar().active && players::ActiveNpcAvatar().entity) {
-    target_entity = players::ActiveNpcAvatar().entity;
-    target_label = "NPC Avatar: " + players::ActiveNpcAvatar().name;
+  } else if (const auto avatar = players::ActiveNpcAvatar(); avatar.active) {
+    target_entity = avatar.entity;
+    target_label = "NPC Avatar: " + avatar.name;
   } else {
-    const auto fam = players::List(f.base);
-    if (!fam.empty())
-      target_entity = fam.front().entity;
+    for (const auto& player : players::List(f.base))
+      if (player.input_player == 0) { target_entity = player.entity; break; }
   }
 
   if (target_entity) {
-    const bool paused = spawner::IsEntityAnimationPaused(f.base, target_entity);
+    auto clips = spawner::ListEntityAnimations(f.base, target_entity);
+    const bool paused = !clips.empty() && spawner::IsEntityAnimationPaused(f.base, target_entity);
     if (list.Toggle("Pause animation (" + target_label + ")", paused,
                     "Freeze or resume the character's current animation pose", true)) {
       const auto lifetime = spawner::Observe(target_entity);
@@ -1263,9 +1398,22 @@ void AnimationsPage(Frame& f, List& list) {
       });
     }
 
-    const auto clips = spawner::ListEntityAnimations(f.base, target_entity);
+    if (target_entity != previous_target) {
+      g_anim_clip_page = 0;
+      previous_target = target_entity;
+    }
+    const auto total = clips.size();
+    std::erase_if(clips, [&](const auto& clip) {
+      if (!search.Accept(clip.label) ||
+          (!query.Empty() && !query.Matches(fmt::format("{} 0x{:08X}", clip.label, clip.clip_key))))
+        return true;
+      return group && group != simpsons::modkit::ClipGroup(clip.label);
+    });
+    std::sort(clips.begin(), clips.end(), [](const auto& a, const auto& b) {
+      return a.label < b.label;
+    });
+    list.Divider(fmt::format("{} · {} of {} clips", target_label, clips.size(), total));
     if (!clips.empty()) {
-      list.Divider(fmt::format("Loaded clips on {} ({})", target_label, clips.size()));
       constexpr size_t per_page = 20;
       const int pages = std::max(1, int((clips.size() + per_page - 1) / per_page));
       g_anim_clip_page = std::clamp(g_anim_clip_page, 0, pages - 1);
@@ -1278,7 +1426,7 @@ void AnimationsPage(Frame& f, List& list) {
       for (size_t i = start; i < std::min(start + per_page, clips.size()); ++i) {
         const auto& clip = clips[i];
         if (list.Action("Play " + clip.label,
-                        "Play this animation clip on the current target or a newly spawned NPC",
+                        "Play this clip on the actor shown above",
                         true, fmt::format("{:#010x}", clip.clip_key))) {
           const uint32_t key = clip.clip_key;
           const bool do_loop = spawner::AnimLoopEnabled();
@@ -1293,37 +1441,10 @@ void AnimationsPage(Frame& f, List& list) {
     }
   }
 
-  list.Divider("Game-Wide Animation Library");
-  g_assets = spawner::Library();
-  if (!g_assets || !g_assets->ready) {
-    list.Info("Scanning animation library...");
-    return;
-  }
-  std::vector<size_t> anim_assets;
-  for (size_t i = 0; i < g_assets->assets.size(); ++i)
-    if (g_assets->assets[i].category == "Animations")
-      anim_assets.push_back(i);
-  constexpr size_t per_page = 25;
-  const int pages = std::max(1, int((anim_assets.size() + per_page - 1) / per_page));
-  g_anim_library_page = std::clamp(g_anim_library_page, 0, pages - 1);
-  if (pages > 1) {
-    if (const int change = list.Value(
-            "Library page", fmt::format("{} / {}", g_anim_library_page + 1, pages)))
-      g_anim_library_page = std::clamp(g_anim_library_page + change, 0, pages - 1);
-  }
-  const size_t start = size_t(g_anim_library_page) * per_page;
-  for (size_t row = start; row < std::min(start + per_page, anim_assets.size()); ++row) {
-    const size_t idx = anim_assets[row];
-    const auto& asset = g_assets->assets[idx];
-    if (list.Action(asset.name,
-                    "Play this library animation on the selected target (loads stream if needed)",
-                    true, asset.locations.empty() ? "" : asset.locations.front().stream)) {
-      RunOnGameThread([idx, name = asset.name](PPCContext& ctx, uint8_t* base) {
-        if (spawner::PlayAnimationFromLibrary(ctx, base, idx, spawner::GetAnimTargetMode(),
-                                              spawner::AnimLoopEnabled()))
-          Status("Playing animation: " + name);
-      });
-    }
+  if (list.Submenu("Browse animation archives",
+                   "Find installed banks by actor, name or episode. Play clips from loaded actors above.")) {
+    g_assets = spawner::Library();
+    LibraryBrowser::Open("Animations");
   }
 }
 
@@ -1668,7 +1789,7 @@ const char* Title(Page page) {
     case Page::kCharacters:
       return "CHARACTERS";
     case Page::kPlayAsNpc:
-      return "PLAY AS ANY NPC";
+      return "PLAY AS NPC";
     case Page::kTeleport:
       return "TELEPORT";
     case Page::kSpooner:
@@ -1738,7 +1859,6 @@ void ReadScores(Frame& f) {
 }  // namespace
 
 void TickLibrarySpawn(PPCContext& ctx, uint8_t* base) {
-  (void)ctx;
   if (!g_library_spawn)
     return;
   if (!debug_menu::CheatsEnabled() ||
@@ -1767,6 +1887,11 @@ void TickLibrarySpawn(PPCContext& ctx, uint8_t* base) {
     Status("The selected object's definition is not available after loading");
     return;
   }
+  if (request.play_as) {
+    Status(players::PlayAsNpc(ctx, base, *item) ? "Playing as " + item->name
+                                                : "Could not switch to " + request.label);
+    return;
+  }
   Spawn(item->record, request.count, item->category == "Vehicles", request.label);
 }
 
@@ -1784,7 +1909,11 @@ bool DrawDebugMenu(Frame& f, bool appearing) {
   g_status_time += f.dt;
   Opened& current = g_stack.back();
   const Page page = current.page;
-  if (page != Page::kLibraryCategory) { g_asset_edit = false; TakeText(false); }
+  if (page != Page::kLibraryCategory && page != Page::kPlayAsNpc &&
+      page != Page::kAnimations && page != Page::kSpawnCategory) {
+    g_asset_edit = false;
+    TakeText(false);
+  }
   const std::string arg = current.arg;
   const std::string title = page == Page::kSpawnCategory ? fmt::format("SPAWN: {}", arg)
                                                          : std::string(Title(page));

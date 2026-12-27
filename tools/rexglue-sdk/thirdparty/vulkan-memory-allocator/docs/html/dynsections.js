@@ -147,8 +147,8 @@ let codefold = {
 
   // toggle single folding block
   toggle : function(id) {
-    $('#foldopen'+id).toggle();
-    $('#foldclosed'+id).toggle();
+    $(document.getElementById('foldopen'+id)).toggle();
+    $(document.getElementById('foldclosed'+id)).toggle();
   },
 
   init : function(relPath) {
@@ -160,9 +160,9 @@ let codefold = {
       'background':'linear-gradient(var(--fold-line-color),var(--fold-line-color)) no-repeat 46px/2px 100%'
     });
     // add global toggle to first line
-    $('span[class=lineno]:first').append('<span class="fold" id="fold_all" '+
-      'onclick="javascript:codefold.toggle_all('+relPath+');" '+
-      'style="background-image:'+this.minusImg[relPath]+';"></span>');
+    $('span[class=lineno]:first').append($('<span class="fold" id="fold_all"></span>')
+      .css('background-image',this.minusImg[relPath])
+      .on('click', () => codefold.toggle_all(relPath)));
     // add vertical lines to other rows
     $('span[class=lineno]').not(':eq(0)').append('<span class="fold"></span>');
     // add toggle controls to lines with fold divs
@@ -172,26 +172,27 @@ let codefold = {
       // extract start and end foldable fragment attributes
       const start = $(this).attr('data-start');
       const end   = $(this).attr('data-end');
-      // replace normal fold span with controls for the first line of a foldable fragment
-      $(this).find('span[class=fold]:first').replaceWith('<span class="fold" '+
-                   'onclick="javascript:codefold.toggle(\''+id+'\');" '+
-                   'style="background-image:'+codefold.minusImg[relPath]+';"></span>');
-      // append div for folded (closed) representation
-      $(this).after('<div id="foldclosed'+id+'" class="foldclosed" style="display:none;"></div>');
-      // extract the first line from the "open" section to represent closed content
-      const line = $(this).children().first().clone();
-      // remove any glow that might still be active on the original line
-      $(line).removeClass('glow');
-      if (start) {
-        // if line already ends with a start marker (e.g. trailing {), remove it
-        $(line).html($(line).html().replace(new RegExp('\\s*'+start+'\\s*$','g'),''));
+      // Keep fragment attributes as text, including when they contain markup.
+      const toggle = () => codefold.toggle(id);
+      $(this).find('span[class=fold]:first').replaceWith($('<span class="fold"></span>')
+        .css('background-image',codefold.minusImg[relPath]).on('click', toggle));
+      const closed = $('<div class="foldclosed"></div>').attr('id', 'foldclosed'+id).hide();
+      $(this).after(closed);
+      const line = $(this).children().first().clone().removeClass('glow');
+      const last = line[0] && line[0].lastChild;
+      if (start && last && last.nodeType === Node.TEXT_NODE) {
+        const text = last.nodeValue.trimEnd();
+        if (text.endsWith(start)) last.nodeValue = text.slice(0, -start.length).trimEnd();
       }
-      // replace minus with plus symbol
-      $(line).find('span[class=fold]').css('background-image',codefold.plusImg[relPath]);
-      // append ellipsis
-      $(line).append(' '+start+'<a href="javascript:codefold.toggle(\''+id+'\')">&#8230;</a>'+end);
-      // insert constructed line into closed div
-      $('#foldclosed'+id).html(line);
+      line.find('span[class=fold]').css('background-image',codefold.plusImg[relPath])
+        .on('click', toggle);
+      const link = $('<a href="#">&#8230;</a>').on('click', event => {
+        event.preventDefault();
+        toggle();
+      });
+      line.append(document.createTextNode(' ' + (start || '')), link,
+                  document.createTextNode(end || ''));
+      closed.append(line);
     });
   },
 };

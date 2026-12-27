@@ -390,9 +390,9 @@ static int config_input(AVFilterLink *inlink)
     s->thr[3] = ((1 << desc->comp[3].depth) - 1) * s->threshold[3];
 
     if (!s->x_pos)
-        s->x_pos = av_malloc(s->planewidth[0] * s->planeheight[0] * sizeof(*s->x_pos));
+        s->x_pos = av_malloc((size_t)s->planewidth[0] * s->planeheight[0] * sizeof(*s->x_pos));
     if (!s->y_pos)
-        s->y_pos = av_malloc(s->planewidth[0] * s->planeheight[0] * sizeof(*s->y_pos));
+        s->y_pos = av_malloc((size_t)s->planewidth[0] * s->planeheight[0] * sizeof(*s->y_pos));
     if (!s->x_pos || !s->y_pos)
         return AVERROR(ENOMEM);
 

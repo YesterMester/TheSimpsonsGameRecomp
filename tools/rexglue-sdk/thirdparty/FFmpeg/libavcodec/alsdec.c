@@ -1894,7 +1894,7 @@ static int decode_frame(AVCodecContext *avctx, void *data, int *got_frame_ptr,
             }
 
             ctx->crc = av_crc(ctx->crc_table, ctx->crc, crc_source,
-                              ctx->cur_frame_length * avctx->channels *
+                              (size_t)ctx->cur_frame_length * avctx->channels *
                               av_get_bytes_per_sample(avctx->sample_fmt));
         }
 
@@ -2075,7 +2075,7 @@ static av_cold int decode_init(AVCodecContext *avctx)
 
     // allocate and assign channel data buffer for mcc mode
     if (sconf->mc_coding) {
-        ctx->chan_data_buffer  = av_mallocz_array(num_buffers * num_buffers,
+        ctx->chan_data_buffer  = av_mallocz_array((size_t)num_buffers * num_buffers,
                                                  sizeof(*ctx->chan_data_buffer));
         ctx->chan_data         = av_mallocz_array(num_buffers,
                                                  sizeof(*ctx->chan_data));
@@ -2099,7 +2099,7 @@ static av_cold int decode_init(AVCodecContext *avctx)
     channel_size      = sconf->frame_length + sconf->max_order;
 
     ctx->prev_raw_samples = av_malloc_array(sconf->max_order, sizeof(*ctx->prev_raw_samples));
-    ctx->raw_buffer       = av_mallocz_array(avctx->channels * channel_size, sizeof(*ctx->raw_buffer));
+    ctx->raw_buffer       = av_mallocz_array((size_t)avctx->channels * channel_size, sizeof(*ctx->raw_buffer));
     ctx->raw_samples      = av_malloc_array(avctx->channels, sizeof(*ctx->raw_samples));
 
     if (sconf->floating) {

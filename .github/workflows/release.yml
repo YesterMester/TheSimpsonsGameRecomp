@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.0.7.1)"
+        description: "Release tag (e.g. v0.0.7.2)"
         required: true
-        default: "v0.0.7.1"
+        default: "v0.0.7.2"
       draft:
         description: "Create the GitHub release as a draft"
         type: boolean
@@ -87,7 +87,9 @@ jobs:
   windows:
     name: Windows x64 ${{ matrix.march }} (clang / Vulkan + D3D12 + D3D11)
     needs: shaders
-    runs-on: windows-latest
+    # Pinned: windows-latest moves to newer Visual Studio releases, whose C++
+    # library refuses the Clang version the game is built with.
+    runs-on: windows-2022
     strategy:
       matrix:
         include:
@@ -125,6 +127,7 @@ jobs:
             -DSIMPSONS_MODKIT_TOOLS=ON `
             -DREXGLUE_USE_D3D11=ON `
             -DREXGLUE_ENABLE_LTO=ON `
+            -DREXGLUE_ENABLE_TRACY=OFF `
             -DSIMPSONS_X86_MARCH=${{ matrix.march }} `
             "-DCMAKE_C_FLAGS=-march=${{ matrix.march }}" "-DCMAKE_CXX_FLAGS=-march=${{ matrix.march }}"
 
@@ -182,7 +185,7 @@ jobs:
           # prebuilt bootloader that this step was meant to replace.
           python -m pip install --force-reinstall --no-cache-dir --no-binary pyinstaller "pyinstaller==6.22.3"
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          python -m pip install PySide6
+          python -m pip install PySide6 "certifi==2026.11.20"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
           $v = "${{ inputs.tag }}".TrimStart("vV")
@@ -210,6 +213,7 @@ jobs:
           Set-Content version_info.txt -Value $info -Encoding utf8
 
           pyinstaller --noconfirm --onefile --windowed --noupx --name simpsons-launcher `
+            --collect-data certifi --copy-metadata certifi `
             --version-file version_info.txt --add-data "launcher/ui;ui" launcher/launcher.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
@@ -241,6 +245,7 @@ jobs:
           $bd = "simpsons/out/build/win-amd64-relwithdebinfo"
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item "$bd/simpsons.exe"                 release/
+          Copy-Item "recomplauncher.json"              release/
           # The launcher reads this beside the game to know that it can
           # load mods; without it mods cannot be enabled.
           Copy-Item "$bd/simpsons-modkit.json"         release/
@@ -285,7 +290,7 @@ jobs:
           # Fail here, not for a player after download, if a required file
           # never made it into the package (Copy-Item on a non-matching
           # wildcard is silent, so this is the only real check we get).
-          $required = @("simpsons.exe", "simpsons-modkit.json", "modkit_streams.exe", "extract-xiso.exe", "simpsons-launcher.exe", "simpsons-modkit.exe", "ffmpeg.exe", "rexruntimerd.dll", "build_variant.txt", "LICENSE")
+          $required = @("simpsons.exe", "recomplauncher.json", "simpsons-modkit.json", "modkit_streams.exe", "extract-xiso.exe", "simpsons-launcher.exe", "simpsons-modkit.exe", "ffmpeg.exe", "rexruntimerd.dll", "build_variant.txt", "LICENSE")
           $required += @("extract-xiso-runtime/extract-xiso.exe", "extract-xiso-runtime/VCRUNTIME140.dll", "extract-xiso-source.json", "licenses/extract-xiso/LICENSE.TXT")
           $required += (Get-ChildItem "$bd" -Filter "*.dll" -Name -ErrorAction SilentlyContinue)
           $required += (Get-ChildItem "tools/rexglue-sdk/out/win-amd64" -Filter "*.dll" -Name -ErrorAction SilentlyContinue)
@@ -344,6 +349,7 @@ jobs:
             -DSIMPSONS_MODKIT_TOOLS=ON \
             -DSDL_DBUS=ON \
             -DREXGLUE_ENABLE_LTO=ON \
+            -DREXGLUE_ENABLE_TRACY=OFF \
             -DSIMPSONS_X86_MARCH=${{ matrix.march }} \
             "-DCMAKE_C_FLAGS=-march=${{ matrix.march }}" "-DCMAKE_CXX_FLAGS=-march=${{ matrix.march }}"
 
@@ -359,6 +365,12 @@ jobs:
             --output "$RUNNER_TEMP/camera-input-check"
           python3 tools/bench/physics_keyframes_check.py --cxx clang++-20 \
             --output "$RUNNER_TEMP/physics-keyframes-check"
+          python3 tools/bench/culling_check.py --cxx clang++-20 \
+            --output "$RUNNER_TEMP/culling-check"
+          for check in avatar_motion audio_playback prompt_geometry; do
+            clang++-20 -std=c++20 -Itools/rexglue-sdk/include -Isimpsons/src "tools/bench/${check}_check.cpp" -o "$RUNNER_TEMP/$check"
+            "$RUNNER_TEMP/$check"
+          done
 
       - name: Check native GPU hooks in the linked Linux executable
         run: |
@@ -390,7 +402,8 @@ jobs:
         run: |
           bd="simpsons/out/build/linux-amd64-relwithdebinfo"
           mkdir -p release
-          cp "$bd/simpsons" release/
+          cp "$bd/simpsons" recomplauncher.json release/
+          install -m 755 tools/launcher/simpsons-direct.sh release/simpsons-direct.sh
           # The launcher reads this beside the game to know that it can
           # load mods; without it mods cannot be enabled.
           cp "$bd/simpsons-modkit.json" release/
@@ -454,6 +467,8 @@ jobs:
           chmod +x release/Modkit.sh release/launcher/simpsons-modkit.sh
           test -x release/launcher/simpsons-modkit
           test -x release/modkit_streams
+          test -s release/recomplauncher.json
+          test -x release/simpsons-direct.sh
           test -s release/simpsons-modkit.json
           test -f release/launcher/ui/modules/mod_packages.py
           test -f release/launcher/ui/modules/xiso_extract.py

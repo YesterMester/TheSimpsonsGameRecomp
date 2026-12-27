@@ -314,7 +314,7 @@ static void check_mc(void)
                         }
                         call_ref(dst0, size, src, SRC_BUF_STRIDE, height, mx, my);
                         call_new(dst1, size, src, SRC_BUF_STRIDE, height, mx, my);
-                        if (memcmp(dst0, dst1, size * height))
+                        if (memcmp(dst0, dst1, (size_t)size * height))
                             fail();
                         bench_new(dst1, size, src, SRC_BUF_STRIDE, height, mx, my);
                     }

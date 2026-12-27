@@ -343,7 +343,7 @@ static int hap_decode(AVCodecContext *avctx, void *data,
         if (ret < 0)
             return ret;
 
-        if (ctx->tex_size != (avctx->coded_width  / TEXTURE_BLOCK_W)
+        if (ctx->tex_size != (size_t)(avctx->coded_width  / TEXTURE_BLOCK_W)
             *(avctx->coded_height / TEXTURE_BLOCK_H)
             *tex_rat[t]) {
             av_log(avctx, AV_LOG_ERROR, "uncompressed size mismatches\n");

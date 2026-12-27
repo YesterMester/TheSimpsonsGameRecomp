@@ -120,7 +120,7 @@ static int libcelt_dec_decode(AVCodecContext *c, void *data,
     if (celt->discard) {
         frame->nb_samples -= celt->discard;
         memmove(pcm, pcm + celt->discard * c->channels,
-                frame->nb_samples * c->channels * sizeof(int16_t));
+                (size_t)frame->nb_samples * c->channels * sizeof(int16_t));
         celt->discard = 0;
     }
     *got_frame_ptr = 1;

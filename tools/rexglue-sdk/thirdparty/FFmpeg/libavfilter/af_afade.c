@@ -176,7 +176,7 @@ static void fade_samples_## name ##p(uint8_t **dst, uint8_t * const *src,   \
     int i, c;                                                               \
                                                                             \
     for (i = 0; i < nb_samples; i++) {                                      \
-        double gain = fade_gain(curve, start + i * dir, range);             \
+        double gain = fade_gain(curve, start + (int64_t)i * dir, range);             \
         for (c = 0; c < channels; c++) {                                    \
             type *d = (type *)dst[c];                                       \
             const type *s = (type *)src[c];                                 \
@@ -196,7 +196,7 @@ static void fade_samples_## name (uint8_t **dst, uint8_t * const *src,      \
     int i, c, k = 0;                                                        \
                                                                             \
     for (i = 0; i < nb_samples; i++) {                                      \
-        double gain = fade_gain(curve, start + i * dir, range);             \
+        double gain = fade_gain(curve, start + (int64_t)i * dir, range);             \
         for (c = 0; c < channels; c++, k++)                                 \
             d[k] = s[k] * gain;                                             \
     }                                                                       \

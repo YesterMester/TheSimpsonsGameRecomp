@@ -206,7 +206,7 @@ static int rpl_read_header(AVFormatContext *s)
         if (ast->codecpar->bits_per_coded_sample == 0)
             ast->codecpar->bits_per_coded_sample = 4;
 
-        ast->codecpar->bit_rate = ast->codecpar->sample_rate *
+        ast->codecpar->bit_rate = (int64_t)ast->codecpar->sample_rate *
                                   ast->codecpar->bits_per_coded_sample *
                                   ast->codecpar->channels;
 
@@ -274,7 +274,7 @@ static int rpl_read_header(AVFormatContext *s)
     error |= read_line(pb, line, sizeof(line));  // size of "helpful" sprite
     if (vst) {
         error |= read_line(pb, line, sizeof(line));  // offset to key frame list
-        vst->duration = number_of_chunks * rpl->frames_per_chunk;
+        vst->duration = (int64_t)number_of_chunks * rpl->frames_per_chunk;
     }
 
     // Read the index
@@ -289,7 +289,7 @@ static int rpl_read_header(AVFormatContext *s)
             continue;
         }
         if (vst)
-            av_add_index_entry(vst, offset, i * rpl->frames_per_chunk,
+            av_add_index_entry(vst, offset, (int64_t)i * rpl->frames_per_chunk,
                                video_size, rpl->frames_per_chunk, 0);
         if (ast)
             av_add_index_entry(ast, offset + video_size, total_audio_size,

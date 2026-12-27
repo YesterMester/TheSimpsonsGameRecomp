@@ -138,6 +138,8 @@ class Run:
         env["DISABLE_LSFG"] = "1"
         libs = [LIB_OVERRIDE] if LIB_OVERRIDE else []
         env["LD_LIBRARY_PATH"] = ":".join(libs + [LIB_DIR, env.get("LD_LIBRARY_PATH", "")])
+        if TEST_SINK:
+            env["PULSE_SINK"] = TEST_SINK
         env.setdefault("DISPLAY", ":0")
         return env
 
@@ -176,11 +178,10 @@ class Run:
                 inputs, client_ids = [], set()
             for si in inputs:
                 props = si.get("properties", {})
-                # Native PipeWire streams may put the process id only on the
-                # client. Match both layouts and the older SDL app name.
+                # Native PipeWire may put the process ID only on the client.
+                # Multiple players can have the same SDL application name.
                 if (str(props.get("application.process.id")) != str(self.proc.pid)
-                        and str(si.get("client")) not in client_ids
-                        and props.get("application.name") != "rexglue"):
+                        and str(si.get("client")) not in client_ids):
                     continue
                 if si.get("index") in moved:
                     continue
@@ -417,7 +418,8 @@ class Run:
             subprocess.run(["xdotool", "windowquit", w], env=self.env(), capture_output=True)
             try:
                 self.proc.wait(timeout=60)
-                self.note(f"closed cleanly rc={self.proc.returncode}")
+                result = "closed cleanly" if self.proc.returncode == 0 else "failed during close"
+                self.note(f"{result} rc={self.proc.returncode}")
                 return
             except subprocess.TimeoutExpired:
                 self.note("window close timed out")
@@ -444,13 +446,6 @@ def main():
     global LIB_OVERRIDE, TEST_SINK, EXE_OVERRIDE
     LIB_OVERRIDE = args.lib_dir
     EXE_OVERRIDE = args.exe
-    sink_module = None
-    if args.silent_audio:
-        TEST_SINK = "simpsons_test_sink"
-        sink_module = subprocess.run(
-            ["pactl", "load-module", "module-null-sink", f"sink_name={TEST_SINK}",
-             "sink_properties=device.description=SimpsonsTestSink"],
-            capture_output=True, text=True).stdout.strip()
     overrides = {}
     for kv in args.set:
         k, v = kv.split("=", 1)
@@ -459,8 +454,15 @@ def main():
     run = Run(run_dir, exe, user_data)
     steps = [l.split("#", 1)[0].strip() for l in open(args.script)]
     steps = [s for s in steps if s]
-    run.start()
+    sink_module = None
+    if args.silent_audio:
+        TEST_SINK = f"simpsons_test_sink_{os.getpid()}"
+        sink_module = subprocess.run(
+            ["pactl", "load-module", "module-null-sink", f"sink_name={TEST_SINK}",
+             "sink_properties=device.description=SimpsonsTestSink"],
+            capture_output=True, text=True, check=True).stdout.strip()
     try:
+        run.start()
         for step in steps:
             if not run.alive():
                 run.note("game exited early")
@@ -496,10 +498,14 @@ def main():
             else:
                 run.note(f"unknown step {step}")
     finally:
-        run.stop()
-        open(os.path.join(run_dir, "summary.txt"), "w").write("\n".join(run.notes) + "\n")
-        if sink_module:
-            subprocess.run(["pactl", "unload-module", sink_module], capture_output=True)
+        try:
+            if run.proc is not None:
+                run.stop()
+            with open(os.path.join(run_dir, "summary.txt"), "w") as summary:
+                summary.write("\n".join(run.notes) + "\n")
+        finally:
+            if sink_module:
+                subprocess.run(["pactl", "unload-module", sink_module], capture_output=True)
 
 
 if __name__ == "__main__":

@@ -121,7 +121,7 @@ static int tmv_read_header(AVFormatContext *s)
         ast->codecpar->channel_layout = AV_CH_LAYOUT_MONO;
     }
     ast->codecpar->bits_per_coded_sample = 8;
-    ast->codecpar->bit_rate              = ast->codecpar->sample_rate *
+    ast->codecpar->bit_rate              = (int64_t)ast->codecpar->sample_rate *
                                            ast->codecpar->bits_per_coded_sample;
     avpriv_set_pts_info(ast, 32, 1, ast->codecpar->sample_rate);
 

@@ -2,6 +2,7 @@
 // keeps prompts in the same frame, viewport and effects as the original UI.
 
 #include "game_prompts.h"
+#include "prompt_geometry.h"
 #include "game_ui.h"
 #include "cutscene_skip.h"
 #include "host_memory.h"
@@ -147,9 +148,8 @@ std::optional<PromptButton> ParseButton(std::string tag) {
   return std::nullopt;
 }
 
-struct Point {
-  float x, y;
-};
+namespace geometry = simpsons::prompt_geometry;
+using geometry::Point;
 struct Box {
   float x, y, w, h;
 };
@@ -380,24 +380,13 @@ class PromptBatch {
          {white_u_, white_v_, white_u_, white_v_}, rgb);
   }
   void Line(Point a, Point b, float thickness, uint32_t rgb) {
-    const float dx = b.x - a.x, dy = b.y - a.y, length = std::hypot(dx, dy);
-    if (length <= 0)
-      return;
-    const float nx = -dy / length * thickness * .5f, ny = dx / length * thickness * .5f;
-    Quad({Point{a.x + nx, a.y + ny},
-          {a.x - nx, a.y - ny},
-          {b.x + nx, b.y + ny},
-          {b.x - nx, b.y - ny}},
-         {white_u_, white_v_, white_u_, white_v_}, rgb);
+    geometry::Line(a, b, thickness, [&](const auto& points) { Solid(points, rgb); });
   }
   void Circle(Point center, float radius, uint32_t rgb) {
-    const int strips = std::clamp(int(radius * 2), 12, 32);
-    const float step = radius * 2 / strips;
-    for (int i = 0; i < strips; ++i) {
-      const float y = -radius + (i + .5f) * step;
-      const float half = std::sqrt(std::max(0.0f, radius * radius - y * y));
-      Rect({center.x - half, center.y - radius + i * step, half * 2, step + .05f}, rgb);
-    }
+    geometry::Disk(center, radius, [&](const auto& points) { Solid(points, rgb); });
+  }
+  void Ring(Point center, float radius, float thickness, uint32_t rgb) {
+    geometry::Ring(center, radius, thickness, [&](const auto& points) { Solid(points, rgb); });
   }
   float LabelWidth(const std::string& label, float height) const {
     float advance = 0;
@@ -457,13 +446,17 @@ class PromptBatch {
       target(ctx_, base_);
     ctx_ = saved;
   }
+  void Solid(const geometry::Quad& points, uint32_t rgb) {
+    Quad(points, {white_u_, white_v_, white_u_, white_v_}, rgb);
+  }
   void Quad(const std::array<Point, 4>& points, const std::array<float, 4>& uv, uint32_t rgb) {
     uint16_t count = U16(base_, manager_ + 72), capacity = U16(base_, manager_ + 74);
     if (count + 6 > capacity) {
       Flush();
-      count = 0;
+      count = U16(base_, manager_ + 72);
+      capacity = U16(base_, manager_ + 74);
     }
-    if (capacity < 6)
+    if (count + 6 > capacity)
       return;
     const auto vertices = LoadGuestU32(base_, manager_ + 68);
     if (!vertices)
@@ -481,9 +474,8 @@ class PromptBatch {
       cosine = LoadGuestFloat(base_, rotation_);
       sine = LoadGuestFloat(base_, rotation_ + 4);
     }
-    constexpr uint32_t indices[] = {0, 1, 2, 3, 2, 1};
     for (uint32_t i = 0; i < 6; ++i) {
-      const auto corner = indices[i];
+      const auto corner = geometry::kIndices[i];
       float x = points[corner].x, y = points[corner].y;
       if (rotation_) {
         x -= origin.x;
@@ -526,11 +518,7 @@ void DrawPrompt(PromptBatch& batch, Box box, const ButtonPrompt& prompt) {
         batch.Line({center.x - r, center.y - r}, {center.x + r, center.y + r}, thickness, 0x82B9FF);
         batch.Line({center.x - r, center.y + r}, {center.x + r, center.y - r}, thickness, 0x82B9FF);
       } else if (prompt.button == PromptButton::kB) {
-        for (int i = 0; i < 20; ++i) {
-          const float a = i * 6.283185307f / 20, b = (i + 1) * 6.283185307f / 20;
-          batch.Line({center.x + std::cos(a) * r, center.y + std::sin(a) * r},
-                     {center.x + std::cos(b) * r, center.y + std::sin(b) * r}, thickness, 0xFF7885);
-        }
+        batch.Ring(center, r, thickness, 0xFF7885);
       } else if (prompt.button == PromptButton::kX) {
         batch.Line({center.x - r, center.y - r}, {center.x + r, center.y - r}, thickness, 0xF4A0D8);
         batch.Line({center.x + r, center.y - r}, {center.x + r, center.y + r}, thickness, 0xF4A0D8);

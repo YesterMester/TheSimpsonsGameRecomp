@@ -1303,7 +1303,7 @@ static void FUNCC(pred16x16_vertical_add)(uint8_t *pix, const int *block_offset,
 {
     int i;
     for(i=0; i<16; i++)
-        FUNCC(pred4x4_vertical_add)(pix + block_offset[i], block + i*16*sizeof(pixel), stride);
+        FUNCC(pred4x4_vertical_add)(pix + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
 }
 
 static void FUNCC(pred16x16_horizontal_add)(uint8_t *pix,
@@ -1313,7 +1313,7 @@ static void FUNCC(pred16x16_horizontal_add)(uint8_t *pix,
 {
     int i;
     for(i=0; i<16; i++)
-        FUNCC(pred4x4_horizontal_add)(pix + block_offset[i], block + i*16*sizeof(pixel), stride);
+        FUNCC(pred4x4_horizontal_add)(pix + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
 }
 
 static void FUNCC(pred8x8_vertical_add)(uint8_t *pix, const int *block_offset,
@@ -1321,7 +1321,7 @@ static void FUNCC(pred8x8_vertical_add)(uint8_t *pix, const int *block_offset,
 {
     int i;
     for(i=0; i<4; i++)
-        FUNCC(pred4x4_vertical_add)(pix + block_offset[i], block + i*16*sizeof(pixel), stride);
+        FUNCC(pred4x4_vertical_add)(pix + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
 }
 
 static void FUNCC(pred8x16_vertical_add)(uint8_t *pix, const int *block_offset,
@@ -1329,9 +1329,9 @@ static void FUNCC(pred8x16_vertical_add)(uint8_t *pix, const int *block_offset,
 {
     int i;
     for(i=0; i<4; i++)
-        FUNCC(pred4x4_vertical_add)(pix + block_offset[i], block + i*16*sizeof(pixel), stride);
+        FUNCC(pred4x4_vertical_add)(pix + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
     for(i=4; i<8; i++)
-        FUNCC(pred4x4_vertical_add)(pix + block_offset[i+4], block + i*16*sizeof(pixel), stride);
+        FUNCC(pred4x4_vertical_add)(pix + block_offset[i+4], (int16_t *)((dctcoef *)block + i * 16), stride);
 }
 
 static void FUNCC(pred8x8_horizontal_add)(uint8_t *pix, const int *block_offset,
@@ -1340,7 +1340,7 @@ static void FUNCC(pred8x8_horizontal_add)(uint8_t *pix, const int *block_offset,
 {
     int i;
     for(i=0; i<4; i++)
-        FUNCC(pred4x4_horizontal_add)(pix + block_offset[i], block + i*16*sizeof(pixel), stride);
+        FUNCC(pred4x4_horizontal_add)(pix + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
 }
 
 static void FUNCC(pred8x16_horizontal_add)(uint8_t *pix,
@@ -1349,7 +1349,7 @@ static void FUNCC(pred8x16_horizontal_add)(uint8_t *pix,
 {
     int i;
     for(i=0; i<4; i++)
-        FUNCC(pred4x4_horizontal_add)(pix + block_offset[i], block + i*16*sizeof(pixel), stride);
+        FUNCC(pred4x4_horizontal_add)(pix + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
     for(i=4; i<8; i++)
-        FUNCC(pred4x4_horizontal_add)(pix + block_offset[i+4], block + i*16*sizeof(pixel), stride);
+        FUNCC(pred4x4_horizontal_add)(pix + block_offset[i+4], (int16_t *)((dctcoef *)block + i * 16), stride);
 }

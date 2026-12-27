@@ -759,6 +759,7 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
     XE_UI_VULKAN_FEATURE(shaderCullDistance)
     XE_UI_VULKAN_FEATURE(sparseBinding)
     XE_UI_VULKAN_FEATURE(sparseResidencyBuffer)
+    XE_UI_VULKAN_FEATURE(shaderStorageImageExtendedFormats)
     if (REXCVAR_GET(vulkan_vertex_memexport_compute)) {
       enabled_features.vertexPipelineStoresAndAtomics = VK_FALSE;
       device->properties_.vertexPipelineStoresAndAtomics = VK_FALSE;

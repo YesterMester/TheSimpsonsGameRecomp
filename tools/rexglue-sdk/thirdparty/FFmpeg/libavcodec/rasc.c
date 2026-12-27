@@ -295,7 +295,7 @@ static int decode_move(AVCodecContext *avctx,
         } else if (type == 0) {
             uint8_t *buffer;
 
-            av_fast_padded_malloc(&s->delta, &s->delta_size, w * h * s->bpp);
+            av_fast_padded_malloc(&s->delta, &s->delta_size, (size_t)w * h * s->bpp);
             buffer = s->delta;
             if (!buffer)
                 return AVERROR(ENOMEM);

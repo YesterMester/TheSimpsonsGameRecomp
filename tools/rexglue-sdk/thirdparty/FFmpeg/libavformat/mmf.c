@@ -264,7 +264,7 @@ static int mmf_read_header(AVFormatContext *s)
     st->codecpar->channels              = (params >> 7) + 1;
     st->codecpar->channel_layout        = params >> 7 ? AV_CH_LAYOUT_STEREO : AV_CH_LAYOUT_MONO;
     st->codecpar->bits_per_coded_sample = 4;
-    st->codecpar->bit_rate              = st->codecpar->sample_rate *
+    st->codecpar->bit_rate              = (int64_t)st->codecpar->sample_rate *
                                           st->codecpar->bits_per_coded_sample;
 
     avpriv_set_pts_info(st, 64, 1, st->codecpar->sample_rate);

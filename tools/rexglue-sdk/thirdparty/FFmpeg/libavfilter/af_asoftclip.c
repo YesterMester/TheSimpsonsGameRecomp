@@ -323,11 +323,11 @@ static int config_input(AVFilterLink *inlink)
     av_opt_set_sample_fmt(s->up_ctx, "in_sample_fmt", inlink->format, 0);
 
     av_opt_set_int(s->up_ctx, "out_channel_layout",    inlink->channel_layout, 0);
-    av_opt_set_int(s->up_ctx, "out_sample_rate",       inlink->sample_rate * s->oversample, 0);
+    av_opt_set_int(s->up_ctx, "out_sample_rate",       (int64_t)inlink->sample_rate * s->oversample, 0);
     av_opt_set_sample_fmt(s->up_ctx, "out_sample_fmt", inlink->format, 0);
 
     av_opt_set_int(s->down_ctx, "in_channel_layout",    inlink->channel_layout, 0);
-    av_opt_set_int(s->down_ctx, "in_sample_rate",       inlink->sample_rate * s->oversample, 0);
+    av_opt_set_int(s->down_ctx, "in_sample_rate",       (int64_t)inlink->sample_rate * s->oversample, 0);
     av_opt_set_sample_fmt(s->down_ctx, "in_sample_fmt", inlink->format, 0);
 
     av_opt_set_int(s->down_ctx, "out_channel_layout",    inlink->channel_layout, 0);

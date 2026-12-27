@@ -3977,21 +3977,21 @@ static int allocate_plane(V360Context *s, int sizeof_uv, int sizeof_ker, int siz
         const int height = slice_end - slice_start;
 
         if (!r->u[p])
-            r->u[p] = av_calloc(s->uv_linesize[p] * height, sizeof_uv);
+            r->u[p] = av_calloc((size_t)s->uv_linesize[p] * height, sizeof_uv);
         if (!r->v[p])
-            r->v[p] = av_calloc(s->uv_linesize[p] * height, sizeof_uv);
+            r->v[p] = av_calloc((size_t)s->uv_linesize[p] * height, sizeof_uv);
         if (!r->u[p] || !r->v[p])
             return AVERROR(ENOMEM);
         if (sizeof_ker) {
             if (!r->ker[p])
-                r->ker[p] = av_calloc(s->uv_linesize[p] * height, sizeof_ker);
+                r->ker[p] = av_calloc((size_t)s->uv_linesize[p] * height, sizeof_ker);
             if (!r->ker[p])
                 return AVERROR(ENOMEM);
         }
 
         if (sizeof_mask && !p) {
             if (!r->mask)
-                r->mask = av_calloc(s->pr_width[p] * height, sizeof_mask);
+                r->mask = av_calloc((size_t)s->pr_width[p] * height, sizeof_mask);
             if (!r->mask)
                 return AVERROR(ENOMEM);
         }

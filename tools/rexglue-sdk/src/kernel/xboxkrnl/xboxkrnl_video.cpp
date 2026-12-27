@@ -13,6 +13,7 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <ctime>
 #include <string>
@@ -51,7 +52,17 @@ constexpr uint32_t kDisplayGammaType = 2;
 // Display gamma power (used with gamma type 3)
 constexpr double kDisplayGammaPower = 2.22222233;
 
+// rex_video_set_mode_override: both zero when unset. Written by the game's
+// setup code, read by kernel calls and the presenter on other threads.
+std::atomic<uint32_t> g_mode_override_width{0};
+std::atomic<uint32_t> g_mode_override_height{0};
+
 uint32_t GetConfiguredVideoModeWidth() {
+  if (const uint32_t width = g_mode_override_width.load(std::memory_order_acquire)) {
+    if (g_mode_override_height.load(std::memory_order_acquire)) {
+      return width;
+    }
+  }
   int32_t configured_width = REXCVAR_GET(video_mode_width);
   if (!rex::cvar::HasNonDefaultValue("video_mode_width")) {
     if (rex::cvar::HasNonDefaultValue("window_width") && REXCVAR_GET(window_width) > 0) {
@@ -69,6 +80,11 @@ uint32_t GetConfiguredVideoModeWidth() {
 }
 
 uint32_t GetConfiguredVideoModeHeight() {
+  if (const uint32_t height = g_mode_override_height.load(std::memory_order_acquire)) {
+    if (g_mode_override_width.load(std::memory_order_acquire)) {
+      return height;
+    }
+  }
   int32_t configured_height = REXCVAR_GET(video_mode_height);
   if (!rex::cvar::HasNonDefaultValue("video_mode_height")) {
     if (rex::cvar::HasNonDefaultValue("window_height") && REXCVAR_GET(window_height) > 0) {
@@ -606,3 +622,24 @@ REX_EXPORT(__imp__VdPersistDisplay, rex::kernel::xboxkrnl::VdPersistDisplay_entr
 REX_EXPORT(__imp__VdRetrainEDRAMWorker, rex::kernel::xboxkrnl::VdRetrainEDRAMWorker_entry)
 REX_EXPORT(__imp__VdRetrainEDRAM, rex::kernel::xboxkrnl::VdRetrainEDRAM_entry)
 REX_EXPORT(__imp__VdSwap, rex::kernel::xboxkrnl::VdSwap_entry)
+
+extern "C" void rex_video_set_mode_override(uint32_t width, uint32_t height) {
+  if (!width || !height) {
+    width = 0;
+    height = 0;
+  } else {
+    width = std::clamp(width, uint32_t(640), uint32_t(0x0FFF));
+    height = std::clamp(height, uint32_t(480), uint32_t(0x0FFF));
+  }
+  // Height first when clearing, width first when setting: a reader sees the
+  // override only when both halves are present.
+  if (width) {
+    g_mode_override_width.store(width, std::memory_order_release);
+    g_mode_override_height.store(height, std::memory_order_release);
+  } else {
+    g_mode_override_height.store(0, std::memory_order_release);
+    g_mode_override_width.store(0, std::memory_order_release);
+  }
+  REXLOG_INFO("Video mode override: {}", width ? std::to_string(width) + "x" + std::to_string(height)
+                                                : std::string("off"));
+}

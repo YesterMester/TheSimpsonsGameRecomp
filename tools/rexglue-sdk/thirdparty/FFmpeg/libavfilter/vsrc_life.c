@@ -195,8 +195,8 @@ static int init_pattern_from_file(AVFilterContext *ctx)
         life->h = h;
     }
 
-    if (!(life->buf[0] = av_calloc(life->h * life->w, sizeof(*life->buf[0]))) ||
-        !(life->buf[1] = av_calloc(life->h * life->w, sizeof(*life->buf[1])))) {
+    if (!(life->buf[0] = av_calloc((size_t)life->h * life->w, sizeof(*life->buf[0]))) ||
+        !(life->buf[1] = av_calloc((size_t)life->h * life->w, sizeof(*life->buf[1])))) {
         av_freep(&life->buf[0]);
         av_freep(&life->buf[1]);
         return AVERROR(ENOMEM);
@@ -237,8 +237,8 @@ static av_cold int init(AVFilterContext *ctx)
         /* fill the grid randomly */
         int i;
 
-        if (!(life->buf[0] = av_calloc(life->h * life->w, sizeof(*life->buf[0]))) ||
-            !(life->buf[1] = av_calloc(life->h * life->w, sizeof(*life->buf[1])))) {
+        if (!(life->buf[0] = av_calloc((size_t)life->h * life->w, sizeof(*life->buf[0]))) ||
+            !(life->buf[1] = av_calloc((size_t)life->h * life->w, sizeof(*life->buf[1])))) {
             av_freep(&life->buf[0]);
             av_freep(&life->buf[1]);
             return AVERROR(ENOMEM);

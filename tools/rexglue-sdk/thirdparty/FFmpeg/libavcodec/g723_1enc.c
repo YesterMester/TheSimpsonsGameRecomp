@@ -775,7 +775,7 @@ static void acb_search(G723_1_ChannelContext *p, int16_t *residual,
         for (j = 0, k = 0; j < tbl_size; j++, k += 20) {
             temp = 0;
             for (l = 0; l < 20; l++)
-                temp += ccr_buf[20 * i + l] * cb_tbl[k + l];
+                temp += (int64_t)ccr_buf[20 * i + l] * cb_tbl[k + l];
             temp = av_clipl_int32(temp);
 
             if (temp > max) {

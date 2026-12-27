@@ -19,6 +19,7 @@
 #include <cstring>
 
 #include <rex/assert.h>
+#include <rex/crash_report.h>
 #include <rex/logging.h>
 #include <rex/math.h>
 #include <rex/platform.h>
@@ -205,6 +206,19 @@ static void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info,
       return;
     }
   }
+
+  // Not ours. Returning would run into the same instruction again forever, so
+  // the game would freeze instead of closing.
+  const struct sigaction& original =
+      signal_number == SIGILL ? original_sigill_handler_ : original_sigsegv_handler_;
+  if ((original.sa_flags & SA_SIGINFO) && original.sa_sigaction) {
+    original.sa_sigaction(signal_number, signal_info, signal_context);
+    return;
+  }
+  const uint64_t address = reinterpret_cast<uint64_t>(signal_info->si_addr);
+  WriteCrashReport(signal_number == SIGILL ? "Illegal instruction" : "Segmentation fault", &address,
+                   signal_context);
+  signal(signal_number, SIG_DFL);
 }
 
 void ExceptionHandler::Install(Handler fn, void* data) {

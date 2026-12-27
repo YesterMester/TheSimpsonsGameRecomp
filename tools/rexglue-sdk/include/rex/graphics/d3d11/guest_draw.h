@@ -10,6 +10,7 @@
 #include <rex/graphics/d3d11/sampler_cache.h>
 #include <rex/graphics/d3d11/system_constants.h>
 #include <rex/graphics/d3d11/texture_cache.h>
+#include <rex/graphics/d3d11/video_upscale.h>
 
 namespace rex::graphics::d3d11 {
 
@@ -31,6 +32,7 @@ class GuestDraw {
         render_targets_(render_targets),
         primitives_(primitives),
         pipelines_(pipelines),
+        video_upscaler_(device),
         buffers_(device, buffer_cache_budget),
         samplers_(device),
         constant_ranges_(constant_ranges && ConstantBuffer::SupportsRanges(device)) {}
@@ -82,6 +84,8 @@ class GuestDraw {
   D3D11RenderTargetCache& render_targets_;
   D3D11PrimitiveProcessor& primitives_;
   PipelineCache& pipelines_;
+  // Story video upscaling (video_upscale.cpp).
+  VideoUpscaler video_upscaler_;
   BufferCache buffers_;
   SamplerCache samplers_;
   std::array<std::unordered_map<uint32_t, ConstantBuffer>, kCount> constants_;

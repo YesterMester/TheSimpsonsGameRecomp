@@ -22,6 +22,8 @@
 #include "spawner.h"
 #include "modkit_game.h"
 #include "cutscene_skip.h"
+#include "photo_mode.h"
+#include "widescreen.h"
 
 namespace rex::memory {
 class Memory;
@@ -43,6 +45,11 @@ void ApplyEyeShadingOptions(rex::memory::Memory* memory);
 
 // physics_step.cpp: sets the Havok step threshold in the loaded image.
 void ApplyPhysicsStepOptions(rex::memory::Memory* memory);
+
+
+// frame_pacing.cpp
+void ResetFrameShutdown();
+void PrepareFrameShutdown();
 
 class SimpsonsApp : public rex::ReXApp {
  public:
@@ -67,7 +74,9 @@ class SimpsonsApp : public rex::ReXApp {
       rex::cvar::SetFlagByName("saves_screen", "false");
     }
   }
+  void OnBeforeTerminateTitle() override { PrepareFrameShutdown(); }
   void OnPostLoadXexImage() override {
+    ResetFrameShutdown();
     ApplyInkOutlineOptions(runtime()->memory());
     ApplyEyeShadingOptions(runtime()->memory());
     ApplyPhysicsStepOptions(runtime()->memory());
@@ -79,7 +88,9 @@ class SimpsonsApp : public rex::ReXApp {
     // Before anything takes guest memory for itself.
     host_memory::Init(runtime()->memory());
     modkit_game::InitText(runtime());
+    widescreen::Init(window());
     InitFreecam(window());
+    photo_mode::Init(runtime());
     InitGamePrompts(runtime());
     InitGameMenu(runtime(), window(), config_path());
     InitGameThread(runtime());
@@ -104,6 +115,7 @@ class SimpsonsApp : public rex::ReXApp {
     achievements::Shutdown();
     ShutdownGameMenu();
     ShutdownGamePrompts();
+    photo_mode::Shutdown();
     ShutdownFreecam(window());
   }
   void OnConfigureFonts(ImFontAtlas* atlas) override { overlay::ConfigureFonts(atlas); }

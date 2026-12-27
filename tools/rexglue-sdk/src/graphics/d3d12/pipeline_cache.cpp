@@ -259,6 +259,8 @@ void PipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_r
         rex::path_to_utf8(pipeline_storage_file_path));
     return;
   }
+  // An append/update stream may start at EOF on some C runtimes.
+  std::rewind(pipeline_storage_file_);
   pipeline_storage_file_flush_needed_ = false;
   // 'XEPS'.
   const uint32_t pipeline_storage_magic = 0x53504558;
@@ -292,7 +294,7 @@ void PipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_r
                 pipeline_storage_told_count, pipeline_storage_file_));
       size_t pipeline_storage_read_count = pipeline_stored_descriptions.size();
       for (size_t i = 0; i < pipeline_storage_read_count; ++i) {
-        const PipelineStoredDescription& pipeline_stored_description =
+        PipelineStoredDescription& pipeline_stored_description =
             pipeline_stored_descriptions[i];
         // Validate file integrity, stop and truncate the stream if data is
         // corrupted.
@@ -301,6 +303,13 @@ void PipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_r
             pipeline_stored_description.description_hash) {
           pipeline_stored_descriptions.resize(i);
           break;
+        }
+        if (pipeline_stored_description.description.depth_bias) {
+          // Stored before ApplyHostDepthOffset took over the constant bias.
+          pipeline_stored_description.description.depth_bias = 0;
+          pipeline_stored_description.description_hash =
+              XXH3_64bits(&pipeline_stored_description.description,
+                          sizeof(pipeline_stored_description.description));
         }
         // TODO(Triang3l): On Vulkan, skip pipelines requiring unsupported
         // device features (to keep the cache files mostly shareable across
@@ -338,6 +347,7 @@ void PipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_r
     pipeline_storage_file_ = nullptr;
     return;
   }
+  std::rewind(shader_storage_file_);
   ++shader_storage_index_;
   shader_storage_file_flush_needed_ = false;
   struct {
@@ -445,10 +455,13 @@ void PipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_r
       if (!fread(&shader_header, sizeof(shader_header), 1, shader_storage_file_)) {
         break;
       }
+      // Reject corrupt lengths before resizing, as the executable seeder does.
+      if (!shader_header.ucode_dword_count || shader_header.ucode_dword_count > 0xFFFF) {
+        break;
+      }
       size_t ucode_byte_count = shader_header.ucode_dword_count * sizeof(uint32_t);
       ucode_dwords.resize(shader_header.ucode_dword_count);
-      if (shader_header.ucode_dword_count &&
-          !fread(ucode_dwords.data(), ucode_byte_count, 1, shader_storage_file_)) {
+      if (!fread(ucode_dwords.data(), ucode_byte_count, 1, shader_storage_file_)) {
         break;
       }
       uint64_t ucode_data_hash = XXH3_64bits(ucode_dwords.data(), ucode_byte_count);
@@ -1423,8 +1436,8 @@ bool PipelineCache::GetCurrentStateDescription(
     float polygon_offset, polygon_offset_scale;
     draw_util::GetPreferredFacePolygonOffset(regs, primitive_polygonal, polygon_offset_scale,
                                              polygon_offset);
-    description_out.depth_bias = draw_util::GetD3D10IntegerPolygonOffset(
-        regs.Get<reg::RB_DEPTH_INFO>().depth_format, polygon_offset);
+    // ApplyHostDepthOffset adds the constant part.
+    description_out.depth_bias = 0;
     description_out.depth_bias_slope_scaled =
         polygon_offset_scale * xenos::kPolygonOffsetScaleSubpixelUnit;
   }

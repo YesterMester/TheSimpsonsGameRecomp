@@ -223,8 +223,8 @@ static int shuffle_horizontal## name(AVFilterContext *ctx, void *arg,        \
                 dst[x] = src[map[x]];                                        \
             }                                                                \
                                                                              \
-            dst += out->linesize[p] / sizeof(type);                          \
-            src += in->linesize[p] / sizeof(type);                           \
+            dst += out->linesize[p] / (ptrdiff_t)sizeof(type);                          \
+            src += in->linesize[p] / (ptrdiff_t)sizeof(type);                           \
         }                                                                    \
     }                                                                        \
                                                                              \
@@ -254,7 +254,7 @@ static int shuffle_vertical## name(AVFilterContext *ctx, void *arg,          \
                                              map[y] * in->linesize[p]);      \
                                                                              \
             memcpy(dst, src, s->linesize[p]);                                \
-            dst += out->linesize[p] / sizeof(type);                          \
+            dst += out->linesize[p] / (ptrdiff_t)sizeof(type);                          \
         }                                                                    \
     }                                                                        \
                                                                              \
@@ -285,10 +285,10 @@ static int shuffle_block## name(AVFilterContext *ctx, void *arg,             \
                 int ymap = map[x] / s->planewidth[p];                        \
                 int xmap = map[x] % s->planewidth[p];                        \
                                                                              \
-                dst[x] = src[xmap + ymap * in->linesize[p] / sizeof(type)];  \
+                dst[x] = src[xmap + (ptrdiff_t)ymap * in->linesize[p] / (ptrdiff_t)sizeof(type)];  \
             }                                                                \
                                                                              \
-            dst += out->linesize[p] / sizeof(type);                          \
+            dst += out->linesize[p] / (ptrdiff_t)sizeof(type);                          \
             map += s->planewidth[p];                                         \
         }                                                                    \
     }                                                                        \
@@ -326,7 +326,7 @@ static int config_output(AVFilterLink *outlink)
     s->planeheight[1] = s->planeheight[2] = AV_CEIL_RSHIFT(inlink->h, desc->log2_chroma_h);
     s->planeheight[0] = s->planeheight[3] = inlink->h;
 
-    s->map = av_calloc(inlink->w * inlink->h, sizeof(*s->map));
+    s->map = av_calloc((size_t)inlink->w * inlink->h, sizeof(*s->map));
     if (!s->map)
         return AVERROR(ENOMEM);
 

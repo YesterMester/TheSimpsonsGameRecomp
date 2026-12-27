@@ -69,6 +69,51 @@ class Devices final : public InputDriver {
   X_INPUT_STATE states[3]{};
   uint32_t key_index = 99, rumble_index = 99;
 };
+
+// One automatic player with a controller and the keyboard and mouse.
+void CheckSharedInputs() {
+  InputSystem input(nullptr);
+  auto devices = std::make_unique<Devices>();
+  auto* driver = devices.get();
+  driver->devices = {
+      {"pad", "Controller", DeviceKind::kGamepad, PromptStyle::kXbox, 1, {}, {}},
+      {"keyboard", "Keyboard & mouse", DeviceKind::kKeyboard, PromptStyle::kKeyboard, 0, {}, {}}};
+  input.AddDriver(std::move(devices));
+  auto& keyboard = driver->states[0].gamepad;
+  auto& pad = driver->states[1].gamepad;
+  X_INPUT_STATE state{};
+  input.GetState(0, &state);
+  keyboard.buttons = X_INPUT_GAMEPAD_A;
+  input.GetState(0, &state);
+  keyboard = {};
+  input.GetState(0, &state);
+  Require(input.GetActiveDevice(0).id == "keyboard", "the last used input gives the prompts");
+  // Several polls a frame see a smooth push as many small steps.
+  for (int value = 0; value <= 32500; value += 250) {
+    pad.thumb_ly = int16_t(value);
+    input.GetState(0, &state);
+  }
+  Require(state.gamepad.thumb_ly == 32500, "a smooth stick push must reach the game");
+  Require(input.GetActiveDevice(0).id == "pad", "a smooth stick push changes the prompts");
+  for (int step = 0; step < 4; ++step) {
+    keyboard.thumb_rx = int16_t(step & 1 ? 20000 : 0);
+    input.GetState(0, &state);
+    Require(state.gamepad.thumb_ly == 32500, "moving the mouse must not let go of a held stick");
+  }
+  Require(state.gamepad.thumb_rx == 20000, "the mouse still turns the camera");
+  keyboard = {};
+  for (int value = 0; value <= 250; ++value) {
+    pad.left_trigger = uint8_t(value);
+    input.GetState(0, &state);
+  }
+  Require(state.gamepad.left_trigger == 250, "a slow trigger pull must reach the game");
+  Require(input.GetActiveDevice(0).id == "pad", "a slow trigger pull changes the prompts");
+  pad = {};
+  input.GetState(0, &state);
+  const auto& rest = state.gamepad;
+  Require(!rest.buttons && !rest.left_trigger && !rest.thumb_ly && !rest.thumb_rx,
+          "releasing everything stops all input");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -216,6 +261,9 @@ int main(int argc, char** argv) {
     Require(input.GetKeystroke(0, 0, &menu_key) == X_ERROR_SUCCESS &&
                 menu_key.flags == X_INPUT_KEYSTROKE_KEYUP,
             "cancelling a delivered menu gesture releases its key");
+
+    cvar::SetFlagByName("player3_device", "auto");
+    CheckSharedInputs();
 
     if (argc > 1) {
       const std::filesystem::path path = argv[1];

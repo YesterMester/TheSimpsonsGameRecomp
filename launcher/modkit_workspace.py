@@ -10,8 +10,10 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 
 if __package__:
     from .modkit_viewport import ASSET_MIME
+    from .modkit_asset_store import _fold
 else:
     from modkit_viewport import ASSET_MIME
+    from modkit_asset_store import _fold
 
 
 def asset_key(asset):
@@ -29,6 +31,7 @@ class AssetFilter(QSortFilterProxyModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.words = []; self.category = ''; self.props_only = self.favorites_only = False
+        self.kind = self.archive = ''
         self.favorites = set()
         self.setSortCaseSensitivity(Qt.CaseInsensitive)
 
@@ -40,9 +43,14 @@ class AssetFilter(QSortFilterProxyModel):
             return False
         if self.favorites_only and asset_key(asset) not in self.favorites:
             return False
-        haystack = ' '.join(str(asset.get(key, '')) for key in
-                           ('name', 'class', 'category', 'source_stream', 'source_guid', 'model_resource')).casefold()
-        return all(word in haystack for word in self.words)
+        if self.kind and self.kind != asset.get('class'):
+            return False
+        if self.archive and self.archive != asset.get('source_stream'):
+            return False
+        if not self.words:
+            return True
+        terms = self.sourceModel().index(row, 0, parent).data(Qt.UserRole + 1) or ''
+        return all(word in terms for word in self.words)
 
 
 class AssetView(QTreeView):
@@ -94,6 +102,17 @@ class AssetLibrary(QWidget):
         self.starred.setObjectName('favoriteAssets'); row.addWidget(self.starred)
         button = QPushButton('Refresh'); button.clicked.connect(self.refresh); row.addWidget(button)
         layout.addLayout(row)
+        row = QHBoxLayout()
+        self.kind, self.archive = QComboBox(), QComboBox()
+        for box, label in ((self.kind, 'All classes'), (self.archive, 'All archives')):
+            box.addItem(label, '')
+            box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(10)
+            row.addWidget(box, 1)
+        reset = QPushButton('Reset')
+        reset.clicked.connect(self.reset_filters)
+        row.addWidget(reset)
+        layout.addLayout(row)
         self.view = AssetView(); self.view.setObjectName('assetLibrary'); layout.addWidget(self.view, 1)
         self.model = QStandardItemModel(self); self.model.setHorizontalHeaderLabels(['Resource', 'Type', 'Archive'])
         self.proxy = AssetFilter(self); self.proxy.favorites = self.favorites; self.proxy.setSourceModel(self.model)
@@ -104,7 +123,8 @@ class AssetLibrary(QWidget):
         self.debounce = QTimer(self); self.debounce.setSingleShot(True); self.debounce.setInterval(120)
         self.debounce.timeout.connect(self.filter)
         self.search.textChanged.connect(lambda: self.debounce.start())
-        for signal in (self.category.currentIndexChanged, self.props.toggled, self.starred.toggled):
+        for signal in (self.category.currentIndexChanged, self.props.toggled, self.starred.toggled,
+                       self.kind.currentIndexChanged, self.archive.currentIndexChanged):
             signal.connect(self.filter)
         self.proxy.rowsInserted.connect(self.update_count); self.proxy.rowsRemoved.connect(self.update_count)
         self.proxy.modelReset.connect(self.update_count)
@@ -121,6 +141,8 @@ class AssetLibrary(QWidget):
             cells = [QStandardItem(name), QStandardItem(asset.get('class', '')),
                      QStandardItem(asset.get('source_stream', ''))]
             cells[0].setData(asset, Qt.UserRole)
+            fields = ('name', 'class', 'category', 'source_stream', 'source_guid', 'model_resource', 'id')
+            cells[0].setData(_fold(' '.join(str(asset.get(key, '')) for key in fields)), Qt.UserRole + 1)
             for cell in cells:
                 cell.setEditable(False)
                 cell.setToolTip('Place beside your character' if placeable(asset) else
@@ -129,11 +151,17 @@ class AssetLibrary(QWidget):
             model.appendRow(cells)
         previous_model = self.model; self.model = model; self.proxy.setSourceModel(model)
         previous_model.deleteLater()
-        previous = self.category.currentData()
-        self.category.blockSignals(True); self.category.clear(); self.category.addItem('All categories', '')
-        for category in sorted({a.get('category', '') for a in records} - {''}):
-            self.category.addItem(category, category)
-        self.category.setCurrentIndex(max(0, self.category.findData(previous))); self.category.blockSignals(False)
+        for box, key, label in ((self.category, 'category', 'All categories'),
+                                (self.kind, 'class', 'All classes'),
+                                (self.archive, 'source_stream', 'All archives')):
+            previous = box.currentData()
+            box.blockSignals(True)
+            box.clear()
+            box.addItem(label, '')
+            for value in sorted({a[key] for a in records if a.get(key)}):
+                box.addItem(value, value)
+            box.setCurrentIndex(max(0, box.findData(previous)))
+            box.blockSignals(False)
         self.filter()
         if identity:
             for row in range(self.model.rowCount()):
@@ -141,8 +169,18 @@ class AssetLibrary(QWidget):
                 if index.data(Qt.UserRole).get('id') == identity:
                     self.view.setCurrentIndex(self.proxy.mapFromSource(index)); break
 
+    def reset_filters(self):
+        self.search.clear()
+        for box in (self.category, self.kind, self.archive):
+            box.setCurrentIndex(0)
+        self.props.setChecked(False)
+        self.starred.setChecked(False)
+        self.filter()
+
     def filter(self, *_):
-        self.debounce.stop(); self.proxy.words = self.search.text().casefold().split()
+        self.debounce.stop(); self.proxy.words = _fold(self.search.text()).split()
+        self.proxy.kind = self.kind.currentData() or ''
+        self.proxy.archive = self.archive.currentData() or ''
         self.proxy.category = self.category.currentData() or ''
         self.proxy.props_only = self.props.isChecked(); self.proxy.favorites_only = self.starred.isChecked()
         self.proxy.invalidateFilter(); self.update_count()
@@ -271,7 +309,7 @@ class FindBar(QWidget):
         self.hide(); self.editor().setFocus(); self.closed.emit()
 
     def flags(self, backwards=False):
-        flags = QTextDocument.FindFlags()
+        flags = QTextDocument.FindFlags(0)
         if self.case.isChecked(): flags |= QTextDocument.FindCaseSensitively
         if self.words.isChecked(): flags |= QTextDocument.FindWholeWords
         if backwards: flags |= QTextDocument.FindBackward

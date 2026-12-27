@@ -22,6 +22,7 @@
 #include "pause_menu.h"
 #include "players.h"
 #include "spawner.h"
+#include "widescreen.h"
 
 #include <algorithm>
 #include <array>
@@ -514,6 +515,14 @@ Input Gather(float dt, float width, float height) {
   }
   using K = rex::ui::VirtualKey;
   const bool typing = g_take_text.load();
+  // Pointer positions are fractions of the game image; the menus' pass lays
+  // its screens out in the widescreen menu rectangle (widescreen.h).
+  if (widescreen::InMenuPass()) {
+    for (Event& e : events) {
+      if (e.x >= 0)
+        widescreen::ImageToMenu(e.x, e.y);
+    }
+  }
   for (const Event& e : events) {
     switch (e.kind) {
       case Event::kChar: {
@@ -890,6 +899,11 @@ void Notify(std::string text) {
   std::lock_guard lock(g_notify_mutex);
   g_notify = std::move(text);
   g_notify_time = 0;
+}
+
+bool Notifying() {
+  std::lock_guard lock(g_notify_mutex);
+  return !g_notify.empty();
 }
 
 void Sound(const char* name) {
@@ -1618,7 +1632,9 @@ REX_FUNC(sub_826D4840) {
     cutscene_frame = game_ui::g_frame;
     DrawCutsceneSkip(ctx, base);
   }
-  if (game_ui::g_alive.load() && !game_ui::FrontEndShows(base))
+  // The photo mode pauses the level with the game's pause, which raises the
+  // menus-over-the-level flag: draw here then too.
+  if (game_ui::g_alive.load() && (!game_ui::FrontEndShows(base) || PhotoModeActive()))
     game_ui::FrameScreens(ctx, base);
   __imp__sub_826D4840(ctx, base);
 }

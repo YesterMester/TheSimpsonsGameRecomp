@@ -499,8 +499,8 @@ static int decode_frame(AVCodecContext *avctx, void *data, int *got_frame, AVPac
         }
 
         if (c->alloc_bpp < c->bpp) {
-            c->cur  = av_realloc_f(c->cur, avctx->width * avctx->height,  (c->bpp / 8));
-            c->prev = av_realloc_f(c->prev, avctx->width * avctx->height,  (c->bpp / 8));
+            c->cur  = av_realloc_f(c->cur, (size_t)avctx->width * avctx->height,  (c->bpp / 8));
+            c->prev = av_realloc_f(c->prev, (size_t)avctx->width * avctx->height,  (c->bpp / 8));
             c->alloc_bpp = c->bpp;
         }
         c->bx = (c->width + c->bw - 1) / c->bw;

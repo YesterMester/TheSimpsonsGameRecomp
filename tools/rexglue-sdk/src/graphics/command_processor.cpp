@@ -2464,6 +2464,7 @@ bool CommandProcessor::PresentGuestFrame(uint32_t frontbuffer_ptr, uint32_t fron
   uint64_t swap_start_tick =
       wait_stats_interval > 0 ? rex::chrono::Clock::QueryHostTickCount() : 0;
   IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
+  TemporalEndFrame(frontbuffer_width, frontbuffer_height);
   if (wait_stats_interval > 0) {
     uint64_t swap_ticks = rex::chrono::Clock::QueryHostTickCount() - swap_start_tick;
     g_gpu_wait_stats.swap_ticks += swap_ticks;
@@ -3216,8 +3217,13 @@ bool CommandProcessor::SubmitDrawToBackend(reg::VGT_DRAW_INITIATOR vgt_draw_init
     if (register_file_->Get<reg::RB_MODECONTROL>().edram_mode == xenos::EdramMode::kCopy) {
       ++guest_progress_epoch_;
     }
+    TemporalBeforeDraw();
+    OverrideDrawConstants(draw_constants_saved_);
     draw_succeeded = IssueDraw(vgt_draw_initiator.prim_type, vgt_draw_initiator.num_indices,
                                indices, major_mode_explicit);
+    if (!draw_constants_saved_.empty()) {
+      RestoreDrawConstants(draw_constants_saved_);
+    }
     if (g_pm4_replay_depth) {
       g_pm4_census.replay_draw_ticks +=
           rex::chrono::Clock::QueryHostTickCount() - census_draw_start_tick;

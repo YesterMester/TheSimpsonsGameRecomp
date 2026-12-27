@@ -53,6 +53,7 @@ set(SIMPSONS_SOURCES
     src/entity_assets_hook.cpp
     src/frame_pacing.cpp
     src/freecam.cpp
+    src/photo_mode.cpp
     src/freeroam_coop.cpp
     src/game_clock.cpp
     src/game_menu.cpp
@@ -89,6 +90,7 @@ set(SIMPSONS_SOURCES
     src/ring_wait.cpp
     src/subtitles.cpp
     src/tick_count.cpp
+    src/culling.cpp
     src/widescreen.cpp
 )
 

@@ -273,11 +273,17 @@ Game Mode this second step runs by itself on the first start.
 ### Experimental native renderer
 
 The optional [matas234 renderer](https://github.com/matas234/TheSimpsonsGameRecomp/tree/4fcaecc482ce765483c7a454f5ce3dc47e4942cb) runs on x64 Windows with Direct3D 12 and on x64 Linux with Vulkan.
-Extract the matching `TheSimpsonsGame-Experimental-Renderer-*` archive into the folder
+When a matching `TheSimpsonsGame-Experimental-Renderer-*` archive is available, extract it into the folder
 containing the main launcher. Keep the `experimental-renderer` folder intact. Restart the
 launcher and select **Use the experimental native renderer** on **Play**. Shadows, particles
 and some HUD elements may differ or be missing. It starts with an independent save and
 configuration directory and skips installed mods. Clear the checkbox to switch back.
+
+The fork requires generated engine sources from its own SDK revision. The release workflow
+builds the optional archives when a maintainer supplies an Actions run ID in
+`renderer_source_run`. The `experimental-renderer-source` artifact in that run contains the
+contents of the fork's `simpsons/generated/default/` and a `revision.txt` with the pinned fork
+commit. Keep game data and the original executable out of the artifact.
 
 **Windows ISO extractor.** The 0.0.7.0 packaging uses the unchanged 41,472-byte Win64 Release
 build from [XboxDev/extract-xiso](https://github.com/XboxDev/extract-xiso/releases/tag/build-202609111233),
@@ -895,8 +901,9 @@ under the BSD 3-Clause License, as is the Xenia code it derives from. XenonRecom
   timing work. MatasValiunas found why the PlayStation button symbols disappeared.
 - [sobhanhadikhah](https://github.com/sobhanhadikhah), for Apple Silicon support and the SwiftUI launcher.
 - [Joakim31](https://github.com/Joakim31), for the Spanish launcher translation.
-- Everyone who has contributed code: Gabry179, awemancba, tronuo0, anasalialamgir and
-  Simon W. Jackson.
+- [Simon W. Jackson](https://github.com/simonwjackson), for RecompLauncher integration and the
+  ARM64 FFmpeg link fix.
+- Gabry179, awemancba, tronuo0 and anasalialamgir, for their code contributions.
 - The libraries the runtime is built with: SDL3, Dear ImGui, glslang, SPIRV-Tools, FFmpeg, spdlog,
   fmt and Tracy, [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I. Echevarria,
   Belen Masia, Fernando Navarro and Diego Gutierrez for the SMAA option, and AMD

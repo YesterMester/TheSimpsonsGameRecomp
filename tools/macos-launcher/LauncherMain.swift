@@ -588,6 +588,9 @@ struct LauncherView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)
+                if let credits = URL(string: "https://github.com/YesterMester/TheSimpsonsGameRecomp#credits") {
+                    Link("Credits", destination: credits)
+                }
                 Button("Data Folder") {
                     model.openAppSupportFolder()
                 }

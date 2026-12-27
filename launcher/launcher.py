@@ -1535,7 +1535,7 @@ def _generate_art_locked(force):
                 out.unlink(missing_ok=True)
                 continue
             data = out.read_bytes()
-            digest = hashlib.sha1(data).hexdigest()
+            digest = hashlib.sha256(data).hexdigest()
             if digest in seen:
                 out.unlink(missing_ok=True)
                 continue

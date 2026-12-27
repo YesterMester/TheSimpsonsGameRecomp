@@ -15,6 +15,10 @@ on:
         description: "Release tag (e.g. v0.0.7.2)"
         required: true
         default: "v0.0.7.2"
+      renderer_source_run:
+        description: "Optional run ID containing the experimental-renderer-source artifact"
+        type: string
+        required: false
       assemble_release:
         description: "Create a GitHub release from the verified packages"
         type: boolean
@@ -671,6 +675,10 @@ jobs:
   # ---------------------------------------------------------------- Release
   experimental-renderer:
     name: Experimental renderer (${{ matrix.platform }})
+    if: inputs.renderer_source_run != ''
+    permissions:
+      contents: read
+      actions: read
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -694,9 +702,22 @@ jobs:
           ref: ${{ env.EXPERIMENTAL_RENDERER_REVISION }}
           path: renderer-source
           persist-credentials: false
-      - name: Apply media-parser fixes
+      - name: Load the matching generated engine sources
+        uses: actions/download-artifact@v4
+        with:
+          name: experimental-renderer-source
+          run-id: ${{ inputs.renderer_source_run }}
+          github-token: ${{ github.token }}
+          path: renderer-source/simpsons/generated/default
+      - name: Verify the source revision and apply media-parser fixes
         shell: bash
-        run: tools/native-renderer/prepare_experimental_renderer.sh renderer-source
+        run: |
+          generated=renderer-source/simpsons/generated/default
+          test "$(tr -d '\r\n' < "$generated/revision.txt")" = "$EXPERIMENTAL_RENDERER_REVISION"
+          test -s "$generated/sources.cmake"
+          test -s "$generated/simpsons_init.h"
+          test -s "$generated/simpsons_init.cpp"
+          tools/native-renderer/prepare_experimental_renderer.sh renderer-source
       - name: Install Windows build tools
         if: runner.os == 'Windows'
         shell: pwsh
@@ -762,7 +783,13 @@ jobs:
 
   release:
     name: GitHub release (latest, non-prerelease)
-    if: inputs.assemble_release
+    if: >-
+      !cancelled() && inputs.assemble_release &&
+      needs.windows.result == 'success' && needs.linux.result == 'success' &&
+      needs.android.result == 'success' && needs.macos.result == 'success' &&
+      needs.security.result == 'success' &&
+      (needs.experimental-renderer.result == 'success' ||
+      (inputs.renderer_source_run == '' && needs.experimental-renderer.result == 'skipped'))
     needs: [windows, linux, android, macos, experimental-renderer, security]
     runs-on: ubuntu-latest
     permissions:

@@ -211,8 +211,8 @@ drivers, Android devices and the remaining creator acceptance projects need sepa
   testing.
 - About 5 GB of free disk space for the installed game data.
 - A 64-bit x86 CPU. The standard download needs AVX2 (Intel Haswell, AMD Excavator or Zen, or
-  newer, roughly 2013 onwards). For older CPUs with SSE4.2, download the package ending in
-  `-NoAVX2` instead; it runs the same game, somewhat slower.
+  newer). For an older x86-64 CPU with SSE4.2, use the package ending in `-NoAVX2`.
+  The Mac app requires Apple Silicon and macOS 14 or newer.
 - A GPU with a current Vulkan driver (Linux) or Direct3D 12 driver (Windows). The experimental
   Direct3D 11 renderer needs feature level 11.0 or newer.
 - A controller is recommended.
@@ -235,6 +235,14 @@ drivers, Android devices and the remaining creator acceptance projects need sepa
 `TheSimpsonsGame-Recompiled-Android-arm64.apk` from the release and open it, allowing installs
 from your browser or file manager when Android asks. The app installs the game from your ISO or
 an already extracted folder, and offers later releases itself.
+
+**macOS (Apple Silicon):** extract `TheSimpsonsGame-Recompiled-macOS-arm64.zip` and open
+**The Simpsons Game Launcher.app**. Drop your Xbox 360 ISO onto the launcher or use its file
+picker. It installs to `~/Library/Application Support/simpsons`. The launcher and game run
+natively on ARM64 and the bundle includes the Metal graphics dependencies.
+
+The Windows and Linux launchers and the Android Play screen offer English and Spanish in
+launcher settings. The game uses its own language settings.
 
 On Steam Deck, use **Add to Steam** in the launcher from Desktop Mode, then find
 **The Simpsons Game (Recompiled)** under Steam's **Non-Steam Games** to play from Game Mode.
@@ -261,6 +269,15 @@ version had, so after it finishes and you restart, the new launcher offers to fi
 and installs what 0.0.7.0 added: the mod runtime's description, the Modkit and, on Linux, the
 launcher's own window. Until then the game plays, but mods cannot be enabled. In Steam Deck
 Game Mode this second step runs by itself on the first start.
+
+### Experimental native renderer
+
+The optional [matas234 renderer](https://github.com/matas234/TheSimpsonsGameRecomp/tree/4fcaecc482ce765483c7a454f5ce3dc47e4942cb) runs on x64 Windows with Direct3D 12 and on x64 Linux with Vulkan.
+Extract the matching `TheSimpsonsGame-Experimental-Renderer-*` archive into the folder
+containing the main launcher. Keep the `experimental-renderer` folder intact. Restart the
+launcher and select **Use the experimental native renderer** on **Play**. Shadows, particles
+and some HUD elements may differ or be missing. It starts with an independent save and
+configuration directory and skips installed mods. Clear the checkbox to switch back.
 
 **Windows ISO extractor.** The 0.0.7.0 packaging uses the unchanged 41,472-byte Win64 Release
 build from [XboxDev/extract-xiso](https://github.com/XboxDev/extract-xiso/releases/tag/build-202609111233),
@@ -671,9 +688,9 @@ cmake --build tools/extract-xiso/build
 # Launch the game from Terminal, or build a double-clickable macOS .app bundle
 ./Play-macOS.sh
 
-# Build standalone "The Simpsons Game.app" (prompts to select your Xbox 360 ISO on first run if game_data is missing)
-./tools/build_macos_app.sh
-open "The Simpsons Game.app"
+# Build the SwiftUI launcher bundle with a drag-and-drop ISO installer.
+./tools/macos-launcher/build-launcher.sh
+open "The Simpsons Game Launcher.app"
 ```
 
 Notes for macOS Apple Silicon:
@@ -874,8 +891,10 @@ under the BSD 3-Clause License, as is the Xenia code it derives from. XenonRecom
   sound when there is no audio device, and giving a new game the progress of the episodes before
   its start episode. The launcher's collapsible settings sections also
   come from his fork, including remembered open sections and Expand all / Collapse all.
-- [matas234](https://github.com/matas234), whose fork's clock and gameplay timing work is adapted
-  in 0.0.7.2, and MatasValiunas, who found why the PlayStation button symbols disappeared.
+- [matas234](https://github.com/matas234), for the experimental native renderer and gameplay
+  timing work. MatasValiunas found why the PlayStation button symbols disappeared.
+- [sobhanhadikhah](https://github.com/sobhanhadikhah), for Apple Silicon support and the SwiftUI launcher.
+- [Joakim31](https://github.com/Joakim31), for the Spanish launcher translation.
 - Everyone who has contributed code: Gabry179, awemancba, tronuo0, anasalialamgir and
   Simon W. Jackson.
 - The libraries the runtime is built with: SDL3, Dear ImGui, glslang, SPIRV-Tools, FFmpeg, spdlog,

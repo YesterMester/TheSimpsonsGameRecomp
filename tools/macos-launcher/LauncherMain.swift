@@ -336,7 +336,7 @@ final class LauncherModel: ObservableObject {
     }
 
     func installISO(from isoURL: URL) {
-        guard !isExtracting else { return }
+        guard !isExtracting, !isRunningGame else { return }
         guard isoURL.pathExtension.lowercased() == "iso" else {
             statusText = "Please drop a valid .iso file"
             return
@@ -356,12 +356,13 @@ final class LauncherModel: ObservableObject {
         let targetDir = gameDataDir
         Task.detached { [weak self] in
             let fm = FileManager.default
-            try? fm.removeItem(at: targetDir)
-            try? fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
+            let stagingDir = targetDir.deletingLastPathComponent()
+                .appendingPathComponent(".iso-install-\(UUID().uuidString)", isDirectory: true)
+            defer { try? fm.removeItem(at: stagingDir) }
 
             let proc = Process()
             proc.executableURL = extractBin
-            proc.arguments = ["-d", targetDir.path, "-s", "-x", isoURL.path]
+            proc.arguments = ["-d", stagingDir.path, "-s", "-x", isoURL.path]
 
             let pipe = Pipe()
             proc.standardOutput = pipe
@@ -381,11 +382,19 @@ final class LauncherModel: ObservableObject {
             }
 
             do {
+                try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
                 try proc.run()
                 proc.waitUntilExit()
                 handle.readabilityHandler = nil
                 let ok = proc.terminationStatus == 0 &&
-                    fm.fileExists(atPath: targetDir.appendingPathComponent("default.xex").path)
+                    fm.fileExists(atPath: stagingDir.appendingPathComponent("default.xex").path)
+                if ok {
+                    if fm.fileExists(atPath: targetDir.path) {
+                        _ = try fm.replaceItemAt(targetDir, withItemAt: stagingDir)
+                    } else {
+                        try fm.moveItem(at: stagingDir, to: targetDir)
+                    }
+                }
                 let code = proc.terminationStatus
                 await MainActor.run {
                     guard let strongSelf = weakSelf else { return }
@@ -396,7 +405,6 @@ final class LauncherModel: ObservableObject {
                         strongSelf.appendLog("Extraction complete! default.xex verified.")
                         strongSelf.launchGame()
                     } else {
-                        try? FileManager.default.removeItem(at: targetDir)
                         strongSelf.refreshGameDataStatus()
                         strongSelf.statusText = "Extraction failed — make sure this is a valid Xbox 360 ISO."
                         strongSelf.appendLog("Error: extract-xiso exited with code \(code)")
@@ -442,8 +450,7 @@ final class LauncherModel: ObservableObject {
             env["VK_DRIVER_FILES"] = icd
             env["VK_ICD_FILENAMES"] = icd
         }
-        let existingDyld = env["DYLD_LIBRARY_PATH"].map { ":\($0)" } ?? ""
-        env["DYLD_LIBRARY_PATH"] = "\(bundleFrameworksDir.path):/opt/homebrew/lib:/usr/local/lib\(existingDyld)"
+        env["DYLD_LIBRARY_PATH"] = bundleFrameworksDir.path
         // MoltenVK Apple Silicon Metal optimizations (especially for 2K/4K render scale)
         env["MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS"] = "0"
         env["MVK_CONFIG_LOG_LEVEL"] = "1"

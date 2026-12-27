@@ -1304,7 +1304,13 @@ def _change_mod(body):
     try:
         action = body.get("action")
         if action == "install":
-            item = mod_packages.install(Path(body.get("path", "")).resolve(), MODS_DIR)
+            selected = body.get("path")
+            if not isinstance(selected, str) or not selected or "\0" in selected:
+                raise ValueError("Choose a mod package ZIP file.")
+            archive = Path(selected).resolve()
+            if archive.suffix.lower() != ".zip" or not archive.is_file():
+                raise ValueError("Choose a mod package ZIP file.")
+            item = mod_packages.install(archive, MODS_DIR)
             return {"ok": True, "msg": item["name"] + " installed. Enable it when you are ready."}
         if action == "enable":
             if not modkit_ready():
@@ -2783,6 +2789,23 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None, exper
             return False, ("Game data is incomplete: the movies folder is missing from "
                            f"{GAMEDATA}. Re-run the install from your ISO in the "
                            "Install tab.")
+        if PLAT == "Windows":
+            # The game exe links the Microsoft C++ runtime. Without it, Windows
+            # kills the process at startup with the famously unhelpful
+            # 0xc0000142 dialog - catch that here and say what to install.
+            import ctypes
+            missing = []
+            for dll in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"):
+                try:
+                    ctypes.WinDLL(dll)
+                except OSError:
+                    missing.append(dll)
+            if missing:
+                return False, ("Windows is missing the Microsoft Visual C++ runtime "
+                               f"({', '.join(missing)}), so the game would fail to start "
+                               "with error 0xc0000142. Install the x64 redistributable from "
+                               "https://aka.ms/vs/17/release/vc_redist.x64.exe and press "
+                               "Play again.")
         if experimental_renderer:
             experimental_data = USER_DATA.with_name(USER_DATA.name + "-experimental-renderer")
             cmd = [str(EXPERIMENTAL_RENDERER_BIN), "--game_data_root", str(GAMEDATA),
@@ -2820,22 +2843,6 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None, exper
         except (OSError, ValueError) as error:
             return False, f"Could not save {GAME_TOML.name}. {error}"
         if PLAT == "Windows":
-            # The game exe links the Microsoft C++ runtime. Without it, Windows
-            # kills the process at startup with the famously unhelpful
-            # 0xc0000142 dialog - catch that here and say what to install.
-            import ctypes
-            missing = []
-            for dll in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"):
-                try:
-                    ctypes.WinDLL(dll)
-                except OSError:
-                    missing.append(dll)
-            if missing:
-                return False, ("Windows is missing the Microsoft Visual C++ runtime "
-                               f"({', '.join(missing)}), so the game would fail to start "
-                               "with error 0xc0000142. Install the x64 redistributable from "
-                               "https://aka.ms/vs/17/release/vc_redist.x64.exe and press "
-                               "Play again.")
             runtime_dll = BUILD_DIR / "rexruntimerd.dll"
             if FROZEN and not runtime_dll.exists():
                 return False, (f"rexruntimerd.dll is missing from {BUILD_DIR} - the game "

@@ -3,12 +3,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SRC_APP="$REPO_DIR/The Simpsons Game.app"
+SRC_APP="${MACOS_BASE_APP:-$REPO_DIR/The Simpsons Game.app}"
 OUT_APP="${1:-$REPO_DIR/The Simpsons Game Launcher.app}"
 
 if [[ ! -d "$SRC_APP" ]]; then
   echo "Building base game bundle first..."
-  "$REPO_DIR/tools/build_macos_app.sh"
+  "$REPO_DIR/tools/build_macos_app.sh" "$SRC_APP"
 fi
 
 echo "Compiling native SwiftUI launcher (arm64)..."
@@ -76,5 +76,5 @@ cat > "$CONTENTS/Info.plist" <<'EOF'
 </plist>
 EOF
 
-codesign --force --deep --sign - "$OUT_APP" >/dev/null 2>&1 || true
+codesign --force --deep --sign - "$OUT_APP"
 echo "Built: $OUT_APP"

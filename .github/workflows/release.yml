@@ -558,13 +558,6 @@ jobs:
     name: Android ARM64 (release APK)
     needs: checks
     runs-on: ubuntu-24.04
-    env:
-      RECOMP_ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
-      RECOMP_ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
-      RECOMP_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
-      # The certificate every released APK has used (0.0.7.0 onward). Installed
-      # copies only update from an APK signed with it; check_apk.py pins it.
-      RECOMP_ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@v4
       - name: Version matches the release tag
@@ -579,13 +572,33 @@ jobs:
           if name != tag:
               raise SystemExit(f'android/app/build.gradle has versionName {name}, but the release tag is {tag}')
           PY
-      # The runner context is not available in a job's env, only in its steps.
-      - name: Signing key location
-        run: echo "RECOMP_ANDROID_SIGNING_STORE_FILE=$RUNNER_TEMP/simpsons-release.keystore" >> "$GITHUB_ENV"
-      - name: Prepare the signing key
-        env:
-          SIGNING_STORE_BASE64: ${{ secrets.ANDROID_SIGNING_STORE_BASE64 }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      # Its default packages are "tools platform-tools", and current SDK
+      # repositories no longer have "tools": sdkmanager then fails before the build.
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - name: Install native build tools
         run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build glslang-tools
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
+      - name: Build and verify the release APK
+        env:
+          ANDROID_BUILD_JOBS: '4'
+          SIGNING_STORE_BASE64: ${{ secrets.ANDROID_SIGNING_STORE_BASE64 }}
+          RECOMP_ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          RECOMP_ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          RECOMP_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+          # The certificate every released APK has used (0.0.7.0 onward). Installed
+          # copies only update from an APK signed with it; check_apk.py pins it.
+          RECOMP_ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
+        run: |
+          export RECOMP_ANDROID_SIGNING_STORE_FILE="$RUNNER_TEMP/simpsons-release.keystore"
+          trap 'rm -f "$RECOMP_ANDROID_SIGNING_STORE_FILE"' EXIT
           python3 - <<'PY'
           import base64, os
           from pathlib import Path
@@ -599,24 +612,7 @@ jobs:
               os.chmod(path, 0o600)
               stream.write(base64.b64decode(os.environ['SIGNING_STORE_BASE64'], validate=True))
           PY
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      # Its default packages are "tools platform-tools", and current SDK
-      # repositories no longer have "tools": sdkmanager then fails before the build.
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install native build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build glslang-tools
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
-      - name: Build and verify the release APK
-        env:
-          ANDROID_BUILD_JOBS: '4'
-        run: |
+          unset SIGNING_STORE_BASE64
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
           tools/android/build.sh release
           python3 tools/android/check_apk.py android/app/build/outputs/apk/release/app-release.apk \
@@ -629,14 +625,6 @@ jobs:
           name: android-arm64
           path: TheSimpsonsGame-Recompiled-Android-arm64.apk
           if-no-files-found: error
-      - name: Remove the temporary signing key
-        if: always()
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          Path(os.environ['RECOMP_ANDROID_SIGNING_STORE_FILE']).unlink(missing_ok=True)
-          PY
 
   # ---------------------------------------------------------------- macOS
   macos:
@@ -649,6 +637,8 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           brew install vulkan-loader molten-vk
+      - name: Check the native SwiftUI launcher
+        run: swiftc -target arm64-apple-macosx14.0 -typecheck tools/macos-launcher/LauncherMain.swift
       - name: Configure and build
         working-directory: simpsons
         run: |
@@ -658,11 +648,15 @@ jobs:
           cmake --build --preset mac-arm64-relwithdebinfo --target simpsons --parallel 3
       - name: Package and verify the application
         run: |
-          app="$RUNNER_TEMP/The Simpsons Game.app"
-          tools/build_macos_app.sh "$app"
+          base="$RUNNER_TEMP/The Simpsons Game.app"
+          app="$RUNNER_TEMP/The Simpsons Game Launcher.app"
+          tools/build_macos_app.sh "$base"
+          MACOS_BASE_APP="$base" tools/macos-launcher/build-launcher.sh "$app"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${RELEASE_TAG#v}" "$app/Contents/Info.plist"
+          codesign --force --deep --sign - "$app"
           codesign --verify --deep --strict "$app"
           plutil -lint "$app/Contents/Info.plist"
-          for binary in MacOS/simpsons MacOS/extract-xiso Frameworks/librexruntimerd.dylib \
+          for binary in MacOS/TheSimpsonsGameLauncher MacOS/simpsons MacOS/extract-xiso Frameworks/librexruntimerd.dylib \
             Frameworks/libvulkan.1.dylib Frameworks/libMoltenVK.dylib; do
             lipo -verify_arch arm64 "$app/Contents/$binary"
             otool -L "$app/Contents/$binary"
@@ -723,7 +717,7 @@ jobs:
             libx11-xcb-dev libxcb1-dev libx11-dev libxext-dev libxrandr-dev \
             libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev wayland-protocols libudev-dev libasound2-dev libpulse-dev \
-            libpipewire-0.3-dev libdbus-1-dev glslang-tools
+            libpipewire-0.3-dev libdbus-1-dev libgtk-3-dev glslang-tools
       - name: Build the fork
         working-directory: renderer-source/simpsons
         shell: bash
@@ -800,7 +794,7 @@ jobs:
       # The launcher's update checker uses /releases/latest, which ignores
       # prereleases entirely, so a prerelease would be invisible to players.
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ inputs.tag }}
           target_commitish: ${{ github.sha }}
@@ -816,7 +810,7 @@ jobs:
       # The release now holds its own copy of the zips, so drop the transient
       # workflow artifacts to keep storage clean.
       - name: Delete build artifacts
-        uses: geekyeggo/delete-artifact@v5
+        uses: geekyeggo/delete-artifact@f275313e70c08f6120db482d7a6b98377786765b # v5
         with:
           name: |
             native-shaders
@@ -826,3 +820,5 @@ jobs:
             linux-x64-noavx2
             android-arm64
             macos-arm64
+            renderer-windows-x64
+            renderer-linux-x64

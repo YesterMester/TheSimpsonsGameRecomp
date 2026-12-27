@@ -1124,7 +1124,8 @@
       <p class="muted">
         • <b>Linux / Steam Deck</b> — playable: menus, saves, video, full gameplay.<br>
         • <b>Windows</b> — playable, less tested than Linux.<br>
-        • <b>Android</b> — planned.
+        • <b>Android</b> — development preview.<br>
+        • <b>macOS</b> — Apple Silicon via Metal.
       </p>
       <h3>Credits</h3>
       <p class="muted">
@@ -1398,7 +1399,7 @@ if (IS_ANDROID) {
   $("#installbtn").textContent = "Choose game ISO";
   $("#tab-install .callout div").innerHTML = 'Choose your own <b>The Simpsons Game (Xbox 360) ISO</b>; the app extracts and installs it on this device. Already extracted? Import the game folder or its parent instead. Your saves and settings are kept separately.';
   $("#tab-install .card h2").textContent = "Install your game";
-  $("#tab-about h3").nextElementSibling.innerHTML = '• <b>Android ARM64</b> — development build. Vulkan rendering and touch controls; phone validation is still in progress.<br>• <b>Windows / Linux</b> — desktop builds are available separately.';
+  $("#tab-about h3").nextElementSibling.innerHTML = '• <b>Android ARM64</b> — development build. Vulkan rendering and touch controls; phone validation is still in progress.<br>• <b>Windows, Linux and macOS</b> — desktop builds are available separately.';
 }
 
 /* status polling */

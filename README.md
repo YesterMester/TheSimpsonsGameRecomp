@@ -231,6 +231,9 @@ drivers, Android devices and the remaining creator acceptance projects need sepa
    data.
 5. Press **Play**.
 
+If Windows reports a missing `MSVCP140.dll` or `VCRUNTIME140.dll`, install the
+[Microsoft Visual C++ Redistributable for x64](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
+
 **Android (preview):** on an ARM64 phone with Android 10 or newer and Vulkan 1.1, download
 `TheSimpsonsGame-Recompiled-Android-arm64.apk` from the release and open it, allowing installs
 from your browser or file manager when Android asks. The app installs the game from your ISO or

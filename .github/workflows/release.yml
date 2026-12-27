@@ -357,7 +357,41 @@ jobs:
             exit 1
           }
 
-          Compress-Archive -Path release/* -DestinationPath "TheSimpsonsGame-Recompiled-Windows-x64${{ matrix.suffix }}.zip" -Force
+      - name: Start the packaged Windows runtime and launcher
+        shell: pwsh
+        run: |
+          python -c "import ctypes, pathlib; ctypes.WinDLL(str(pathlib.Path('release/rexruntimerd.dll').resolve()), winmode=0x1100)"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $smoke = Join-Path $env:RUNNER_TEMP "launcher smoke"
+          New-Item -ItemType Directory -Force $smoke | Out-Null
+          Copy-Item release/simpsons-launcher.exe, release/build_variant.txt $smoke
+          $launcher = Start-Process -FilePath "$smoke/simpsons-launcher.exe" -WorkingDirectory $smoke -PassThru
+          $log = "$smoke/launcher.log"
+          try {
+            $deadline = (Get-Date).AddSeconds(90)
+            do {
+              Start-Sleep -Milliseconds 500
+              $startup = if (Test-Path $log) { Get-Content $log -Raw } else { "" }
+              if ($launcher.HasExited) { throw "The packaged launcher exited during startup." }
+              if ($startup -match "native window unavailable") { throw "The packaged Qt launcher fell back to the browser." }
+            } until ($startup -match "native launcher window opened" -or (Get-Date) -ge $deadline)
+            $server = [regex]::Match($startup, 'serving (http://127\.0\.0\.1:\d+/)')
+            if ($startup -notmatch "native launcher window opened" -or -not $server.Success) {
+              throw "The packaged launcher did not open its native window and local server."
+            }
+            $page = Invoke-WebRequest -Uri $server.Groups[1].Value -TimeoutSec 10
+            if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'id="experimental-renderer"') {
+              throw "The packaged launcher did not serve the current Play page."
+            }
+          } finally {
+            if (Test-Path $log) { Get-Content $log }
+            if (Test-Path "$smoke/launcher_native_error.log") { Get-Content "$smoke/launcher_native_error.log" }
+            if (-not $launcher.HasExited) { taskkill /PID $launcher.Id /T /F | Out-Null }
+          }
+
+      - name: Archive the verified package
+        shell: pwsh
+        run: Compress-Archive -Path release/* -DestinationPath "TheSimpsonsGame-Recompiled-Windows-x64${{ matrix.suffix }}.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:

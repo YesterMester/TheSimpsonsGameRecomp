@@ -64,6 +64,7 @@ jobs:
   security:
     name: Security review (${{ matrix.language }}${{ matrix.suffix }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -95,7 +96,10 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: none
           source-root: ${{ matrix.fork && 'renderer-source' || '.' }}
-          queries: security-and-quality
+          queries: ${{ matrix.language == 'c-cpp' && 'security-extended' || 'security-and-quality' }}
+          # Scan the handwritten game and SDK code, including vendored media parsers.
+          # The full repository scan also covers the generated game translation.
+          config: ${{ matrix.language == 'c-cpp' && '{"paths-ignore":["simpsons/generated/**"]}' || '{}' }}
       - uses: github/codeql-action/analyze@v4
         with:
           output: sarif

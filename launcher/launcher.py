@@ -2872,6 +2872,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         self.wfile.write(data)
 
@@ -2908,8 +2911,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             html = html.replace("__THEME__", CONFIG.get("ui_theme", "system"))
             return self._send(200, html.encode(), "text/html; charset=utf-8")
         if path == "/launcher-language.js":
-            script = (UI_DIR / "launcher-language.js").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
-            return self._send(200, script.encode(), "text/javascript; charset=utf-8")
+            script = (UI_DIR / "launcher-language.js").read_bytes()
+            return self._send(200, script, "text/javascript; charset=utf-8")
         if path == "/api/ping":
             return self._send(200, {"app": "simpsons-launcher", "version": VERSION})
         if path == "/mission-editor.js":

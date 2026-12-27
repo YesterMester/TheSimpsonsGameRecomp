@@ -387,10 +387,14 @@ class SettingsFile(unittest.TestCase):
             self.assertEqual(app.browse(str(root), "mod")["entries"][-1]["name"], "Addon.zip")
             try:
                 (root / "link").symlink_to(root.parent, target_is_directory=True)
+                (root / "linked.iso").symlink_to(root / "Disc.ISO")
             except OSError:
                 return  # making symlinks may require privileges on Windows
             with mock.patch.object(Path, "home", return_value=root):
                 self.assertEqual(Path(app.browse(str(root / "link"))["path"]), root)
+                names = {entry["name"] for entry in app.browse(str(root))["entries"]}
+                self.assertNotIn("link", names)
+                self.assertIn("linked.iso", names)
 
     def test_legacy_webengine_respects_flags(self):
         app = self.app

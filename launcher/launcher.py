@@ -1411,9 +1411,9 @@ def browse(path_str, kind="iso"):
         folder = os.path.realpath(path_str) if isinstance(path_str, str) else ""
     except (OSError, ValueError):
         folder = ""
-    if folder and os.path.normcase(os.path.join(folder, "")).startswith(prefixes):
-        return _browse_folder(folder, prefixes, kind)
-    return _browse_folder(os.path.realpath(Path.home()), prefixes, kind)
+    if not folder or not os.path.normcase(os.path.join(folder, "")).startswith(prefixes):
+        folder = os.path.realpath(Path.home())
+    return _browse_folder(folder, prefixes, kind)
 
 
 def _browse_folder(folder, prefixes, kind="iso"):
@@ -1427,6 +1427,10 @@ def _browse_folder(folder, prefixes, kind="iso"):
                 if child.name.startswith("."):
                     continue
                 try:
+                    if child.is_symlink():
+                        target = os.path.realpath(child.path)
+                        if not os.path.normcase(os.path.join(target, "")).startswith(prefixes):
+                            continue
                     if child.is_dir():
                         entries.append({"name": child.name, "path": child.path, "dir": True})
                     elif child.name.lower().endswith(extensions) and child.is_file():

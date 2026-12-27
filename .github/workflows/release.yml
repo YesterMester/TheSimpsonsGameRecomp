@@ -1,10 +1,7 @@
 name: Release (manual)
 
-# Manual, button-triggered release build for Windows + Linux.
-#
-# Builds the recompiled game (simpsons[.exe]), the extract-xiso installer tool,
-# and the launcher (a standalone .exe on Windows), then uploads them to a DRAFT
-# GitHub release for you to review before publishing.
+# Build review packages for Windows, Linux, Android and Apple Silicon.
+# A GitHub release is created only when explicitly selected.
 #
 # You must own The Simpsons Game (Xbox 360). No game assets are built or shipped;
 # players install content from their own legally-owned ISO via the launcher.
@@ -18,13 +15,17 @@ on:
         description: "Release tag (e.g. v0.0.7.2)"
         required: true
         default: "v0.0.7.2"
+      assemble_release:
+        description: "Create a GitHub release from the verified packages"
+        type: boolean
+        default: false
       draft:
         description: "Create the GitHub release as a draft"
         type: boolean
         default: true
 
 permissions:
-  contents: write   # needed to create the release
+  contents: read
 
 env:
   LLVM_VERSION: "20.1.8"
@@ -586,11 +587,51 @@ jobs:
           Path(os.environ['RECOMP_ANDROID_SIGNING_STORE_FILE']).unlink(missing_ok=True)
           PY
 
+  # ---------------------------------------------------------------- macOS
+  macos:
+    name: macOS Apple Silicon (Metal via MoltenVK)
+    needs: checks
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Vulkan loader and MoltenVK
+        run: |
+          test "$(uname -m)" = arm64
+          brew install vulkan-loader molten-vk
+      - name: Configure and build
+        working-directory: simpsons
+        run: |
+          cmake --preset mac-arm64-relwithdebinfo \
+            -DREXSDK_DIR="$GITHUB_WORKSPACE/tools/rexglue-sdk" \
+            -DREXGLUE_ENABLE_TRACY=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build --preset mac-arm64-relwithdebinfo --target simpsons --parallel 3
+      - name: Package and verify the application
+        run: |
+          app="$RUNNER_TEMP/The Simpsons Game.app"
+          tools/build_macos_app.sh "$app"
+          codesign --verify --deep --strict "$app"
+          plutil -lint "$app/Contents/Info.plist"
+          for binary in MacOS/simpsons MacOS/extract-xiso Frameworks/librexruntimerd.dylib \
+            Frameworks/libvulkan.1.dylib Frameworks/libMoltenVK.dylib; do
+            lipo -verify_arch arm64 "$app/Contents/$binary"
+            otool -L "$app/Contents/$binary"
+          done
+          ditto -c -k --keepParent "$app" TheSimpsonsGame-Recompiled-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: TheSimpsonsGame-Recompiled-macOS-arm64.zip
+          if-no-files-found: error
+
   # ---------------------------------------------------------------- Release
   release:
     name: GitHub release (latest, non-prerelease)
-    needs: [windows, linux, android]
+    if: inputs.assemble_release
+    needs: [windows, linux, android, macos]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
     steps:
       # Only the release notes are needed from the repository.
       - uses: actions/checkout@v4
@@ -607,6 +648,11 @@ jobs:
         with:
           name: android-arm64
           path: artifacts/android-arm64
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-arm64
+          path: artifacts/macos-arm64
 
       # Always a full release marked "latest" on publish — never a prerelease.
       # The launcher's update checker uses /releases/latest, which ignores
@@ -637,3 +683,4 @@ jobs:
             linux-x64
             linux-x64-noavx2
             android-arm64
+            macos-arm64

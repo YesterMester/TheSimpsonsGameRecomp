@@ -9,6 +9,7 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -21,7 +22,11 @@
 #include <rex/ui/vulkan/instance.h>
 #include <rex/ui/vulkan/presenter.h>
 
+#if REX_PLATFORM_MAC
+REXCVAR_DEFINE_BOOL(vulkan_log_debug_messages, false, "UI/Vulkan", "Log Vulkan debug messages");
+#else
 REXCVAR_DEFINE_BOOL(vulkan_log_debug_messages, true, "UI/Vulkan", "Log Vulkan debug messages");
+#endif
 
 namespace rex {
 namespace ui {
@@ -36,11 +41,43 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
   vulkan_instance->renderdoc_api_ = RenderDocAPI::CreateIfConnected();
 
   // Load the loader library.
+#if REX_PLATFORM_MAC
+  // MoltenVK 1.4.x Metal 3 argument buffers corrupt descriptor bindings on native render targets
+  // (causing black title/menu screens). Default to direct Metal bindings unless overridden.
+  setenv("MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS", "0", 0);
+  // Performance tuning for Apple Silicon Metal (especially 2K/4K render scaling):
+  // silence per-pipeline primitive-restart warnings, disable debug/perf counters,
+  // allow async Metal command buffer submission, and enable Metal fast-math shaders.
+  setenv("MVK_CONFIG_LOG_LEVEL", "1", 0);
+  setenv("MVK_CONFIG_DEBUG", "0", 0);
+  setenv("MVK_CONFIG_PERFORMANCE_TRACKING", "0", 0);
+  setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "0", 0);
+  setenv("MVK_CONFIG_FAST_MATH_ENABLED", "1", 0);
+  setenv("MVK_CONFIG_RESUME_LOST_DEVICE", "1", 0);
+#endif
 
   Functions& ifn = vulkan_instance->functions_;
 
   bool functions_loaded = true;
-  if (!vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader)) {
+  bool loader_loaded = vulkan_instance->loader_.Load(platform::lib_names::kVulkanLoader);
+#if REX_PLATFORM_MAC
+  if (!loader_loaded) {
+    const char* kMacVulkanFallbacks[] = {
+        "/opt/homebrew/lib/libvulkan.1.dylib",
+        "/usr/local/lib/libvulkan.1.dylib",
+        "libMoltenVK.dylib",
+        "/opt/homebrew/lib/libMoltenVK.dylib",
+        "/usr/local/lib/libMoltenVK.dylib",
+    };
+    for (const char* candidate : kMacVulkanFallbacks) {
+      if (vulkan_instance->loader_.Load(candidate)) {
+        loader_loaded = true;
+        break;
+      }
+    }
+  }
+#endif
+  if (!loader_loaded) {
     REXLOG_ERROR("Failed to load {}", platform::lib_names::kVulkanLoader);
     return nullptr;
   }
@@ -111,6 +148,11 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
     // #9.
     requested_extensions.emplace("VK_KHR_android_surface",
                                  &vulkan_instance->extensions_.ext_KHR_android_surface);
+#endif
+#ifdef VK_USE_PLATFORM_METAL_EXT
+    // #218.
+    requested_extensions.emplace("VK_EXT_metal_surface",
+                                 &vulkan_instance->extensions_.ext_EXT_metal_surface);
 #endif
 #ifdef VK_USE_PLATFORM_WIN32_KHR
     // #10.
@@ -373,6 +415,11 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
 #ifdef VK_USE_PLATFORM_ANDROID_KHR
   if (vulkan_instance->extensions_.ext_KHR_android_surface) {
 #include <rex/ui/vulkan/functions/instance_khr_android_surface.inc>
+  }
+#endif
+#ifdef VK_USE_PLATFORM_METAL_EXT
+  if (vulkan_instance->extensions_.ext_EXT_metal_surface) {
+#include <rex/ui/vulkan/functions/instance_ext_metal_surface.inc>
   }
 #endif
 #ifdef VK_USE_PLATFORM_WIN32_KHR

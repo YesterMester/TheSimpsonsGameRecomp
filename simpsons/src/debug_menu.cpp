@@ -230,6 +230,8 @@ std::deque<Opened> g_stack;
 std::string g_status;
 float g_status_time = 0;
 bool g_right = false;
+bool g_keep_episodes_unlocked = false;
+uint32_t g_unlock_enforce_tick = 0;
 int g_count = 0;  // index in kCounts
 uint32_t g_spawned = 0;
 int g_spooner_page = 0;
@@ -1560,14 +1562,27 @@ void ProgressPage(Frame& f, List& list) {
     });
   };
   if (list.Action("Unlock every episode",
-                  "Open until the game restarts. They never count as finished, so they don't "
-                  "award achievements.",
+                  "Unlocks all 16 episodes and both hubs immediately (stays unlocked across loads).",
                   true)) {
+    g_keep_episodes_unlocked = true;
     std::vector<std::string> scores;
     for (const char* episode : kEpisodes)
       scores.push_back(std::string("SCORE_") + episode + "_LOCKED");
     set(scores, 0);
-    Status("Every episode is open");
+    Status("Every episode is unlocked!");
+  }
+  if (list.Action("Unlock & complete all episodes (Official Cheat)",
+                  "Runs the game's built-in cascade cheat so every episode & hub opens in Episode Select.",
+                  true)) {
+    g_keep_episodes_unlocked = true;
+    RunOnGameThread([](PPCContext& ctx, uint8_t* base) {
+      if (!scores::Ready(base))
+        return;
+      scores::Issue(ctx, base, "SCORE_EVENT_MEET_THY_PLAYER_CHEAT");
+      for (const char* episode : kEpisodes)
+        scores::Set(ctx, base, std::string("SCORE_") + episode + "_LOCKED", 0);
+    });
+    Status("All episodes & hubs unlocked via official cheat!");
   }
   if (list.Action("Unlock every time challenge", "Open until the game restarts", true)) {
     std::vector<std::string> scores;
@@ -1655,7 +1670,13 @@ void SettingsPage(Frame& f, List& list) {
   if (list.Toggle("Menu on the right", g_right, "Which side of the screen the menu sits on"))
     g_right = !g_right;
   list.Info("Open or close", "RB + Left");
-  list.Info("Keyboard", rex::cvar::GetFlagByName("bind_debug_menu"));
+  list.Info("Keyboard",
+#if REX_PLATFORM_MAC
+            rex::cvar::GetFlagByName("bind_debug_menu") + " / Cmd+D"
+#else
+            rex::cvar::GetFlagByName("bind_debug_menu")
+#endif
+  );
   list.Info("Pause menu", "X");
 }
 
@@ -1738,6 +1759,10 @@ void ReadScores(Frame& f) {
 }  // namespace
 
 void TickLibrarySpawn(PPCContext& ctx, uint8_t* base) {
+  if (g_keep_episodes_unlocked && (++g_unlock_enforce_tick % 60 == 1) && scores::Ready(base)) {
+    for (const char* episode : kEpisodes)
+      scores::Set(ctx, base, std::string("SCORE_") + episode + "_LOCKED", 0);
+  }
   (void)ctx;
   if (!g_library_spawn)
     return;

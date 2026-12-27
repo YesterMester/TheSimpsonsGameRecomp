@@ -710,12 +710,21 @@ bool SaveConfigPatch(const std::filesystem::path& config_path,
                      const std::map<std::string, std::string>& values) {
   if (values.empty())
     return true;
+  std::filesystem::path target_path = config_path;
+  {
+    std::error_code ec;
+    if (std::filesystem::is_symlink(target_path, ec)) {
+      auto resolved = std::filesystem::weakly_canonical(target_path, ec);
+      if (!ec && !resolved.empty())
+        target_path = std::move(resolved);
+    }
+  }
   std::filesystem::path temporary;
   try {
     toml::table config;
     std::string original;
-    if (std::filesystem::exists(config_path)) {
-      std::ifstream file(config_path, std::ios::binary);
+    if (std::filesystem::exists(target_path)) {
+      std::ifstream file(target_path, std::ios::binary);
       original.assign(std::istreambuf_iterator<char>(file), {});
       try {
         config = toml::parse(original);
@@ -729,7 +738,7 @@ bool SaveConfigPatch(const std::filesystem::path& config_path,
         config = toml::parse(repaired);
         original = std::move(repaired);
         REXLOG_WARN("Settings file {} repeated {}; saving the last value of each",
-                    config_path.string(), JoinNames(dropped));
+                    target_path.string(), JoinNames(dropped));
       }
     }
     struct Replacement {
@@ -766,8 +775,12 @@ bool SaveConfigPatch(const std::filesystem::path& config_path,
         config.insert_or_assign(name, value == "true" || value == "1");
       } else if (type == FlagType::Double) {
         double number{};
+#if REX_PLATFORM_MAC
+        if (!ParseDouble(value, number) || !std::isfinite(number))
+#else
         auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
         if (error != std::errc() || end != value.data() + value.size() || !std::isfinite(number))
+#endif
           return false;
         config.insert_or_assign(name, number);
       } else if (type != FlagType::Command) {
@@ -788,7 +801,7 @@ bool SaveConfigPatch(const std::filesystem::path& config_path,
       else
         additions += formatted.str();
     }
-    temporary = config_path;
+    temporary = target_path;
     temporary += ".settings-" +
                  std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
                  ".tmp";
@@ -817,14 +830,14 @@ bool SaveConfigPatch(const std::filesystem::path& config_path,
         throw std::runtime_error("Could not write settings");
     }
 #if REX_PLATFORM_WIN32
-    if (!MoveFileExW(temporary.c_str(), config_path.c_str(),
+    if (!MoveFileExW(temporary.c_str(), target_path.c_str(),
                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
       throw std::runtime_error("Could not replace settings");
     }
 #else
-    std::filesystem::rename(temporary, config_path);
+    std::filesystem::rename(temporary, target_path);
 #endif
-    REXLOG_INFO("Saved {} in-game settings to {}", values.size(), config_path.string());
+    REXLOG_INFO("Saved {} in-game settings to {}", values.size(), target_path.string());
     return true;
   } catch (const std::exception& error) {
     std::error_code ignored;

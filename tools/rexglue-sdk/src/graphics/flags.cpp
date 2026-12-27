@@ -16,7 +16,11 @@
 
 REXCVAR_DEFINE_BOOL(gpu_allow_invalid_fetch_constants, false, "GPU",
                     "Allow invalid fetch constants");
+#if REX_PLATFORM_MAC
+REXCVAR_DEFINE_INT32(native_resolve_buffer_mb, 256, "GPU",
+#else
 REXCVAR_DEFINE_INT32(native_resolve_buffer_mb, 128, "GPU",
+#endif
                      "Target MiB of native resource buffers, times the resolution scale's pixel "
                      "count; live GPU data is retained above this cache target")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);

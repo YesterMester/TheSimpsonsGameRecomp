@@ -74,6 +74,12 @@ if(ANDROID)
         window_android.cpp
         windowed_app_context_android.cpp
     )
+elseif(APPLE)
+    set(REXUI_PLATFORM_SOURCES
+        surface_mac.cpp
+        window_sdl.cpp
+        windowed_app_context_sdl.cpp
+    )
 elseif(WIN32)
     set(REXUI_PLATFORM_SOURCES
         surface_win.cpp
@@ -155,6 +161,8 @@ endif()
 # Platform-specific dependencies
 if(ANDROID)
     target_link_libraries(rexui PUBLIC SDL3::SDL3 android log)
+elseif(APPLE)
+    target_link_libraries(rexui PUBLIC SDL3::SDL3 "-framework Metal" "-framework QuartzCore" "-framework Cocoa")
 elseif(WIN32)
     target_link_libraries(rexui PUBLIC
         dwmapi

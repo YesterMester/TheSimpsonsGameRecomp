@@ -1,9 +1,15 @@
 .text
 .p2align 2
+#ifdef __APPLE__
+.globl _rex_android_fiber_switch
+.private_extern _rex_android_fiber_switch
+_rex_android_fiber_switch:
+#else
 .global rex_android_fiber_switch
 .hidden rex_android_fiber_switch
 .type rex_android_fiber_switch, %function
 rex_android_fiber_switch:
+#endif
   stp x19, x20, [x0, #0]
   stp x21, x22, [x0, #16]
   stp x23, x24, [x0, #32]
@@ -35,5 +41,7 @@ rex_android_fiber_switch:
   ldp d12, d13, [x1, #160]
   ldp d14, d15, [x1, #176]
   ret
+#ifndef __APPLE__
 .size rex_android_fiber_switch, .-rex_android_fiber_switch
 .section .note.GNU-stack,"",%progbits
+#endif

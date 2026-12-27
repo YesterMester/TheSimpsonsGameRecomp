@@ -43,6 +43,9 @@
 REXCVAR_DEFINE_BOOL(in_game_settings, true, "Game", "Recomp settings and player assignment in Options")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+REXCVAR_DEFINE_STRING(visual_style, "cartoon", "GPU",
+                      "Visual style preset: cartoon (Simpsons TV show cel-shaded look) or original");
+
 REX_EXTERN(__imp__sub_823A4890);
 REX_EXTERN(sub_823A4890);
 REX_EXTERN(__imp__sub_823A4850);
@@ -86,7 +89,7 @@ enum class Page {
   kMods,
   kModPage
 };
-enum class Action { kNone, kPage, kNative, kAssign, kListen, kBind, kMore, kScreen, kModOpen, kModAction };
+enum class Action { kNone, kPage, kNative, kAssign, kListen, kBind, kMore, kScreen, kModOpen, kModAction, kExit };
 struct Choice {
   std::string value, label;
   bool operator==(const Choice&) const = default;
@@ -268,6 +271,16 @@ class GameMenu final : public rex::ui::WindowInputListener {
     } else if (row.action == Action::kScreen) {
       if (key == 6)
         game_ui::Open(row.screen);
+    } else if (row.action == Action::kExit) {
+      if (key == 6) {
+        Save();
+        if (window_) {
+          window_->app_context().CallInUIThread([window = window_, alive = alive_] {
+            if (alive->load())
+              window->RequestClose();
+          });
+        }
+      }
     } else if (row.action == Action::kMore) {
       if (key == 6) {
         offset_ = offset_ + kRowsPerPage >= rows_.size() ? 0 : offset_ + kRowsPerPage;
@@ -472,6 +485,27 @@ class GameMenu final : public rex::ui::WindowInputListener {
     if (!accepted)
       return;
     changed_[name] = pending_save_[name] = value;
+    if (name == "resolution_scale") {
+      changed_["draw_resolution_scale_x"] = pending_save_["draw_resolution_scale_x"] = value;
+      changed_["draw_resolution_scale_y"] = pending_save_["draw_resolution_scale_y"] = value;
+    }
+    if (name == "visual_style") {
+      const bool cartoon = (value == "cartoon");
+      const std::pair<const char*, const char*> preset[] = {
+          {"ink_outlines", "original"},
+          {"ink_outline_strength", "1.00"},
+          {"eye_shading", cartoon ? "clean" : "original"},
+          {"color_saturation", cartoon ? "1.28" : "1.00"},
+          {"color_vibrance", cartoon ? "0.30" : "0.00"},
+          {"color_contrast", cartoon ? "1.08" : "1.00"},
+          {"color_brightness", cartoon ? "0.020" : "0.000"},
+          {"character_tessellation", cartoon ? "medium" : "off"},
+      };
+      for (const auto& [k, v] : preset) {
+        rex::cvar::SetFlagByName(k, v);
+        changed_[k] = pending_save_[k] = v;
+      }
+    }
     if (name == "vsync") {
       // Match the launcher's fallback policy on the next swapchain creation.
       const std::string allow_tearing = value == "true" ? "false" : "true";
@@ -607,15 +641,17 @@ class GameMenu final : public rex::ui::WindowInputListener {
         Native("Controls");
         Link("Players", Page::kPlayers);
         Link("Extras", Page::kExtras);
+        rows_.push_back(Row{.label = "Exit application", .action = Action::kExit});
         break;
       case Page::kExtras:
         if (modkit_game::Active()) Link("Mods", Page::kMods);
+        Toggle("Skip intro logos", "skip_intro", Apply::kGame);
         Toggle("Skip cutscenes", "cutscene_skip", Apply::kGame);
-        // Both are about the save being played, so only in the game.
+        // Achievements need an active save; Debug menu is always reachable.
         if (game_ui::InGame()) {
           ScreenLink("Achievements", game_ui::Screen::kAchievements);
-          ScreenLink("Debug menu", game_ui::Screen::kDebugMenu);
         }
+        ScreenLink("Debug menu", game_ui::Screen::kDebugMenu);
         Native("Downloads");
         Native("Credits");
         break;
@@ -659,6 +695,19 @@ class GameMenu final : public rex::ui::WindowInputListener {
         }
         break;
       case Page::kPC:
+        Select("Frame rate", "frame_rate",
+               "30|30 FPS;60|60 FPS;90|90 FPS;120|120 FPS;144|144 FPS;165|165 FPS;240|240 FPS;0|Unlimited",
+               Apply::kGame);
+        Select("Resolution", "resolution",
+               "|720p (Default);720p|1280x720 (720p);1080p|1920x1080 (1080p);1440p|2560x1440 (1440p);4k|3840x2160 (4K)",
+               Apply::kRestart);
+        Select("Render resolution", "resolution_scale",
+               "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
+        Select("Aspect ratio", "present_aspect_ratio",
+               "auto|Auto (Monitor);fill|Fit to Screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
+               Apply::kPresenter);
+        Select("Visual style", "visual_style",
+               "cartoon|Simpsons Cartoon;original|Original", Apply::kRestart);
         Link("Graphics", Page::kGraphics);
         Link("Display", Page::kDisplay);
         Link("Sound", Page::kAudio);
@@ -666,6 +715,9 @@ class GameMenu final : public rex::ui::WindowInputListener {
         Link("Keyboard and mouse", Page::kControls);
 #endif
         Link("Players", Page::kPlayers);
+        Toggle("Cheats", "cheats", Apply::kGame);
+        ScreenLink("Debug menu", game_ui::Screen::kDebugMenu);
+        rows_.push_back(Row{.label = "Exit application", .action = Action::kExit});
         break;
       case Page::kSaves:
         break;
@@ -675,7 +727,10 @@ class GameMenu final : public rex::ui::WindowInputListener {
                "|Automatic;vulkan|Vulkan;d3d12|Direct3D 12;d3d11|Direct3D 11 (experimental)",
                Apply::kRestart);
 #endif
-        Select("Render resolution", "resolution_scale", "1|1x;2|2x;3|3x;4|4x", Apply::kRestart);
+        Select("Render resolution", "resolution_scale",
+               "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
+        Select("Visual style", "visual_style",
+               "cartoon|Simpsons Cartoon;original|Original", Apply::kRestart);
         Toggle("GPU API calls", "native_gpu_calls", Apply::kRestart);
         Select("Texture filtering", "anisotropic_override",
                "-1|Original;0|Off;2|2x;3|4x;4|8x;5|16x", Apply::kGpu);
@@ -693,11 +748,18 @@ class GameMenu final : public rex::ui::WindowInputListener {
       case Page::kDisplay:
 #if !REX_PLATFORM_ANDROID
         Toggle("Fullscreen", "fullscreen", Apply::kWindow);
+        Select("Aspect ratio", "present_aspect_ratio",
+               "auto|Auto (Monitor);fill|Fit to Screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
+               Apply::kPresenter);
+        Select("Resolution", "resolution",
+               "|720p (Default);720p|1280x720 (720p);1080p|1920x1080 (1080p);1440p|2560x1440 (1440p);4k|3840x2160 (4K)",
+               Apply::kRestart);
 #endif
         Select("Frame rate", "frame_rate",
-               "30|30;60|60;90|90;120|120;144|144;165|165;240|240;0|Unlimited", Apply::kGame);
-        Select("Menu frame rate", "menu_frame_rate", "30|30;60|60;90|90;120|120;0|Match gameplay",
+               "30|30 FPS;60|60 FPS;90|90 FPS;120|120 FPS;144|144 FPS;165|165 FPS;240|240 FPS;0|Unlimited",
                Apply::kGame);
+        Select("Menu frame rate", "menu_frame_rate",
+               "30|30 FPS;60|60 FPS;90|90 FPS;120|120 FPS;0|Match gameplay", Apply::kGame);
         Toggle("V-sync", "vsync", Apply::kRestart);
         Toggle("Keep image proportions", "present_letterbox", Apply::kPresenter);
         break;

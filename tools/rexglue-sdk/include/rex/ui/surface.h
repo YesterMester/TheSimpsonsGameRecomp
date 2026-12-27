@@ -31,6 +31,8 @@ class Surface {
     kTypeIndex_AndroidNativeWindow,
     // GNU/Linux.
     kTypeIndex_XcbWindow,
+    // macOS.
+    kTypeIndex_MacMetalLayer,
     // Windows.
     kTypeIndex_Win32Hwnd,
   };
@@ -38,6 +40,7 @@ class Surface {
   enum : TypeFlags {
     kTypeFlag_AndroidNativeWindow = TypeFlags(1) << kTypeIndex_AndroidNativeWindow,
     kTypeFlag_XcbWindow = TypeFlags(1) << kTypeIndex_XcbWindow,
+    kTypeFlag_MacMetalLayer = TypeFlags(1) << kTypeIndex_MacMetalLayer,
     kTypeFlag_Win32Hwnd = TypeFlags(1) << kTypeIndex_Win32Hwnd,
   };
 

@@ -25,7 +25,7 @@
 #include <rex/platform.h>
 #include <rex/ui/vulkan/device.h>
 
-#if REX_PLATFORM_LINUX
+#if REX_PLATFORM_LINUX || REX_PLATFORM_MAC
 #include <dlfcn.h>
 #endif
 
@@ -43,7 +43,7 @@ REXCVAR_DEFINE_BOOL(vulkan_vertex_memexport_compute, false, "UI/Vulkan",
 REXCVAR_DEFINE_BOOL(vulkan_min_storage_buffer_range, false, "UI/Vulkan",
                     "Limit storage buffer ranges to 128 MiB to check portable native inputs")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
-REXCVAR_DEFINE_BOOL(vulkan_require_geometry_shader, true, "UI/Vulkan",
+REXCVAR_DEFINE_BOOL(vulkan_require_geometry_shader, !REX_PLATFORM_MAC, "UI/Vulkan",
                     "Require geometryShader support for Vulkan GPU emulation (disable to allow "
                     "fallback primitive emulation paths)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -86,7 +86,7 @@ void LogAllocationSitesLocked() {
   REXLOG_INFO("[vulkan-memory] {} MiB in {} allocations", total >> 20, g_allocations.size());
   for (size_t i = 0; i < std::min(sites.size(), size_t(8)); ++i) {
     std::string name = fmt::format("{:p}", sites[i].first);
-#if REX_PLATFORM_LINUX
+#if REX_PLATFORM_LINUX || REX_PLATFORM_MAC
     Dl_info info;
     if (dladdr(sites[i].first, &info) && info.dli_sname) {
       name = fmt::format("{}+{:#x}", info.dli_sname,

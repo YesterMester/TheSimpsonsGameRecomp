@@ -707,7 +707,7 @@ jobs:
           plutil -lint "$app/Contents/Info.plist"
           for binary in MacOS/TheSimpsonsGameLauncher MacOS/simpsons MacOS/extract-xiso Frameworks/librexruntimerd.dylib \
             Frameworks/libvulkan.1.dylib Frameworks/libMoltenVK.dylib; do
-            lipo -verify_arch arm64 "$app/Contents/$binary"
+            lipo "$app/Contents/$binary" -verify_arch arm64
             otool -L "$app/Contents/$binary"
             minimum="$(xcrun vtool -arch arm64 -show-build "$app/Contents/$binary" | awk '$1 == "minos" {print $2}')"
             python3 -c 'import sys; sys.exit(0 if sys.argv[1] and tuple(map(int, sys.argv[1].split("."))) <= (14, 0, 0) else "Incompatible macOS minimum: " + sys.argv[1])' "$minimum"

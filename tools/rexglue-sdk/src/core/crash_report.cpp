@@ -19,7 +19,11 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
+#if REX_PLATFORM_MAC
+#include <sys/ucontext.h>
+#else
 #include <ucontext.h>
+#endif
 #include <unistd.h>
 #include <unwind.h>
 #endif

@@ -429,6 +429,10 @@
     <div class="banner" id="inputbanner">
       <span id="inputbannertext">Configurado para un <u>control</u> — para jugar con teclado y mouse, actívalo en Ajustes → Teclado y mouse.</span>
     </div>
+    <div class="card hidden" id="experimental-renderer-control">
+      <label class="switch"><input type="checkbox" id="experimental-renderer" aria-describedby="experimental-renderer-warning"> Usar el renderizador nativo experimental</label>
+      <p class="banner hidden" id="experimental-renderer-warning" role="status">Es posible que algunas sombras, partículas y partes de la interfaz se vean distintas o no aparezcan. Este modo usa sus propias partidas y ajustes. Desmarca la casilla para volver al renderizador estándar.</p>
+    </div>
     <div class="badges" id="platformbadges"></div>
     <div class="row" style="margin-top:18px">
       <button class="bigbtn" id="steambtn">Agregar a Steam (Modo juego)</button>
@@ -1038,6 +1042,11 @@
 - Usa SDL3, Dear ImGui, glslang/SPIRV-Tools, FFmpeg, spdlog, fmt y el perfilador Tracy,
         cada uno bajo sus propias licencias de código abierto.<br>
 - Tipografía del launcher: Luckiest Guy por Astigmatic, bajo licencia Apache License 2.0.<br>
+        • <a href="https://github.com/matas234" target="_blank" rel="noopener">matas234</a> — renderizador nativo y ajustes de temporización.<br>
+        • <a href="https://github.com/Joakim31" target="_blank" rel="noopener">Joakim31</a> — traducción al español.<br>
+        • <a href="https://github.com/sobhanhadikhah" target="_blank" rel="noopener">sobhanhadikhah</a> — versión para Apple Silicon.<br>
+        • MatasValiunas — iconos de botones de PlayStation.<br>
+        • <a href="https://github.com/simonwjackson" target="_blank" rel="noopener">Simon W. Jackson</a> — integración con RecompLauncher.<br>
         <span id="aboutgithub"></span>
       </p>
     </div>
@@ -1297,6 +1306,11 @@ async function refresh(){
     const st = await api.get("/api/status");
     const gameEnded = lastStatus && lastStatus.running && !st.running;
     lastStatus = st;
+    const experimental = $("#experimental-renderer");
+    $("#experimental-renderer-control").classList.toggle("hidden", !st.experimental_renderer_available);
+    experimental.disabled = !st.experimental_renderer_available || st.running;
+    if (!st.experimental_renderer_available) experimental.checked = false;
+    updateRendererWarning();
     if (gameEnded && settingsLoaded && !savePending && !savingSettings) loadSettings().catch(() => {});
     renderCapture(st.capture_armed);
     artList = st.art || [];
@@ -1497,11 +1511,16 @@ $("#copylogbtn").onclick = async () => {
 };
 
 /* jugar / detener / steam */
+function updateRendererWarning() {
+  $("#experimental-renderer-warning").classList.toggle("hidden", !$("#experimental-renderer").checked);
+}
+$("#experimental-renderer").onchange = updateRendererWarning;
 $("#playbtn").onclick = async () => {
   if (!await flushSettings()) return;
-  api.post("/api/launch").then(r => {
-    $("#playstatus").textContent = r.ok ? "" : ("Error al iniciar: " + (r.msg || r.error || "error desconocido"));
-    refresh();
+  const experimental_renderer = $("#experimental-renderer").checked;
+  api.post("/api/launch", {experimental_renderer}).then(async r => {
+    await refresh();
+    if (!r.ok) $("#playstatus").textContent = ("Error al iniciar: " + (r.msg || r.error || "error desconocido"));
   }).catch(e => { $("#playstatus").textContent = "Falló la solicitud de inicio: " + e; });
 };
 $("#quicklaunchbtn").onclick = async () => {

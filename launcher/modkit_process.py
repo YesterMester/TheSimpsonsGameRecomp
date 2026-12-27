@@ -33,7 +33,7 @@ def game_launch_lock(directory):
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
 
-def windows_game_pids(executable):
+def windows_game_pids(*executables):
     import ctypes
     from ctypes import wintypes as w
     k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -53,18 +53,20 @@ def windows_game_pids(executable):
     snapshot = k.CreateToolhelp32Snapshot(2, 0)
     if snapshot == ctypes.c_void_p(-1).value:
         raise OSError(ctypes.get_last_error(), "Could not inspect running game processes")
-    found, target = [], os.path.normcase(str(Path(executable).resolve()))
+    targets = {os.path.normcase(str(Path(executable).resolve())) for executable in executables}
+    names = {Path(executable).name.casefold() for executable in executables}
+    found = []
     try:
         entry = Entry(); entry.size = ctypes.sizeof(entry)
         more = k.Process32FirstW(snapshot, ctypes.byref(entry))
         while more:
-            if entry.name.casefold() == Path(executable).name.casefold():
+            if entry.name.casefold() in names:
                 process = k.OpenProcess(0x1000, False, entry.pid)
                 if process:
                     try:
                         text = ctypes.create_unicode_buffer(32768); length = w.DWORD(len(text))
                         if k.QueryFullProcessImageNameW(process, 0, text, ctypes.byref(length)) and \
-                                os.path.normcase(str(Path(text.value).resolve())) == target:
+                                os.path.normcase(str(Path(text.value).resolve())) in targets:
                             found.append(entry.pid)
                     finally:
                         k.CloseHandle(process)
@@ -74,12 +76,17 @@ def windows_game_pids(executable):
     return found
 
 
-def linux_game_pids(executable):
+def linux_game_pids(*executables):
     # Native runtimes can rename the main thread. Match the executable's
     # identity, rather than its comm name or unrelated command-line text.
-    try:
-        target = Path(executable).stat()
-    except OSError:
+    targets = set()
+    for executable in executables:
+        try:
+            target = Path(executable).stat()
+        except OSError:
+            continue
+        targets.add((target.st_dev, target.st_ino))
+    if not targets:
         return []
     found = []
     with os.scandir('/proc') as processes:
@@ -88,7 +95,7 @@ def linux_game_pids(executable):
                 continue
             try:
                 image = os.stat('/proc/' + process.name + '/exe')
-                if (image.st_dev, image.st_ino) == (target.st_dev, target.st_ino):
+                if (image.st_dev, image.st_ino) in targets:
                     found.append(int(process.name))
             except OSError:
                 continue

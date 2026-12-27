@@ -16,18 +16,8 @@
     const next = select.value;
     if (!["en", "es"].includes(next)) return;
 
-    let result;
     try {
-      if (android) {
-        result = JSON.parse(AndroidLauncher.request(
-            "POST", "/api/ui-language", JSON.stringify({language: next})));
-      } else {
-        result = await fetch("/api/ui-language", {
-          method: "POST",
-          headers: {"X-Token": "__TOKEN__", "Content-Type": "application/json"},
-          body: JSON.stringify({language: next}),
-        }).then(response => response.json());
-      }
+      const result = await api.post("/api/ui-language", {language: next});
       if (result.ok) location.href = next === "es" ? "/index-es.html" : "/index.html";
     } catch (_) {
       select.value = language;

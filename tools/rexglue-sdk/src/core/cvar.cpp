@@ -775,8 +775,12 @@ bool SaveConfigPatch(const std::filesystem::path& config_path,
         config.insert_or_assign(name, value == "true" || value == "1");
       } else if (type == FlagType::Double) {
         double number{};
+#if REX_PLATFORM_MAC
+        if (!ParseDouble(value, number) || !std::isfinite(number))
+#else
         auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
         if (error != std::errc() || end != value.data() + value.size() || !std::isfinite(number))
+#endif
           return false;
         config.insert_or_assign(name, number);
       } else if (type != FlagType::Command) {

@@ -196,6 +196,21 @@ else:
 BUILD_DIR = GAME_BIN.parent
 GAME_TOML = BUILD_DIR / "simpsons.toml"
 GAMEDATA = ROOT / "gamedata"
+EXPERIMENTAL_RENDERER_REVISION = "4fcaecc482ce765483c7a454f5ce3dc47e4942cb"
+EXPERIMENTAL_RENDERER_DIR = ROOT / "experimental-renderer"
+EXPERIMENTAL_RENDERER_BIN = EXPERIMENTAL_RENDERER_DIR / GAME_BIN.name
+
+
+def experimental_renderer_available():
+    if PLAT not in ("Windows", "Linux") or not EXPERIMENTAL_RENDERER_BIN.is_file():
+        return False
+    runtime = "rexruntimerd.dll" if PLAT == "Windows" else "librexruntimerd.so"
+    try:
+        return ((EXPERIMENTAL_RENDERER_DIR / runtime).is_file() and
+                (EXPERIMENTAL_RENDERER_DIR / "revision.txt").read_text(encoding="ascii").strip()
+                == EXPERIMENTAL_RENDERER_REVISION)
+    except (OSError, UnicodeError):
+        return False
 
 
 def _user_data_dir():
@@ -518,6 +533,7 @@ LOGO_MOVIES = ("ealogo", "ealogo_sd", "foxlogo", "foxlogo_sd",
 
 game_proc_lock = threading.Lock()
 game_proc = None
+last_game_experimental = False
 install_state = {"running": False, "log": [], "ok": None}
 update_state = {"checked": False, "msg": "", "update_available": False, "download_url": None,
                 "latest_tag": "", "applying": False, "apply_msg": "", "repair": False}
@@ -1141,12 +1157,14 @@ def game_running_pids():
         own = [game_proc.pid]
     else:
         own = []
-    if PLAT == "Windows":
-        # Both desktop applications must observe the same native process.
-        # pgrep is unavailable on a normal Windows installation.
-        return sorted(set(own + modkit_process.windows_game_pids(GAME_BIN)))
-    if PLAT == "Linux":
-        return sorted(set(own + modkit_process.linux_game_pids(GAME_BIN)))
+    if PLAT in ("Windows", "Linux"):
+        # The launcher and Modkit share the same launch lock and see either engine.
+        find_pids = (modkit_process.windows_game_pids if PLAT == "Windows"
+                     else modkit_process.linux_game_pids)
+        binaries = [GAME_BIN]
+        if EXPERIMENTAL_RENDERER_BIN.is_file():
+            binaries.append(EXPERIMENTAL_RENDERER_BIN)
+        return sorted({*own, *find_pids(*binaries)})
     try:
         out = subprocess.run(["pgrep", "-x", GAME_BIN.name[:15]], capture_output=True, text=True,
                              **POPEN_NO_WINDOW)
@@ -1331,6 +1349,7 @@ def status(language=None):
         "ui_theme": CONFIG.get("ui_theme", "system"),
         "ui_language": CONFIG.get("ui_language", "en"),
         "engine_ready": GAME_BIN.exists(),
+        "experimental_renderer_available": experimental_renderer_available(),
         "engine_date": time.strftime("%Y-%m-%d %H:%M", time.localtime(GAME_BIN.stat().st_mtime)) if GAME_BIN.exists() else None,
         "gamedata_ready": gamedata_ok(),
         "art": art_files(),
@@ -1380,12 +1399,15 @@ def browse(path_str, kind="iso"):
     # on both sides keeps /home/deck from also matching /home/deck2.
     # A Windows drive root already covers all resolved paths on that drive.
     # Resolving every drive can block on disconnected network shares.
-    prefixes = tuple(os.path.join(str(r) if PLAT == "Windows" and r == r.parent
-                                  else os.path.realpath(r), "") for r in roots)
-    folder = os.path.join(os.path.realpath(path_str), "")
-    if folder.startswith(prefixes):
+    prefixes = tuple(os.path.normcase(os.path.join(str(r) if PLAT == "Windows" and r == r.parent
+                                                   else os.path.realpath(r), "")) for r in roots)
+    try:
+        folder = os.path.realpath(path_str) if isinstance(path_str, str) else ""
+    except (OSError, ValueError):
+        folder = ""
+    if folder and os.path.normcase(os.path.join(folder, "")).startswith(prefixes):
         return _browse_folder(folder, prefixes, kind)
-    return _browse_folder(os.path.join(os.path.realpath(Path.home()), ""), prefixes, kind)
+    return _browse_folder(os.path.realpath(Path.home()), prefixes, kind)
 
 
 def _browse_folder(folder, prefixes, kind="iso"):
@@ -1412,7 +1434,7 @@ def _browse_folder(folder, prefixes, kind="iso"):
     entries.sort(key=lambda entry: (not entry["dir"], entry["name"].casefold()))
     # ".." goes back to the starting locations once it would leave them.
     parent = p.parent
-    inside = parent != p and os.path.join(str(parent), "").startswith(prefixes)
+    inside = parent != p and os.path.normcase(os.path.join(str(parent), "")).startswith(prefixes)
     return {"path": str(p), "up": str(parent) if inside else "", "entries": entries, "error": error}
 
 
@@ -2720,21 +2742,25 @@ def _watch_game_exit(proc, diag=None, isolated=False):
             pass
 
 
-def launch_game(creator_id=None, creator_preview=None, quick_launch=None):
+def launch_game(creator_id=None, creator_preview=None, quick_launch=None, experimental_renderer=False):
     try:
         with modkit_process.game_launch_lock(LAUNCHER_DIR):
-            return _launch_game(creator_id, creator_preview, quick_launch)
+            return _launch_game(creator_id, creator_preview, quick_launch, experimental_renderer)
     except BlockingIOError:
         return False, "Another application is preparing the game. Wait for it to finish."
 
 
-def _launch_game(creator_id=None, creator_preview=None, quick_launch=None):
-    global game_proc, last_creator_session
+def _launch_game(creator_id=None, creator_preview=None, quick_launch=None, experimental_renderer=False):
+    global game_proc, last_creator_session, last_game_experimental
     with game_proc_lock:
         if game_running_pids():
             return False, "Game is already running"
         if install_state["running"]:
             return False, "Wait for installation to finish."
+        if experimental_renderer and (creator_id is not None or quick_launch):
+            return False, "The experimental renderer is available from the Play tab."
+        if experimental_renderer and not experimental_renderer_available():
+            return False, "Install the matching experimental renderer package to use this option."
         creator_session = None
         if creator_id is not None:
             try:
@@ -2744,7 +2770,7 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None):
                     mod_packages.read_json(BUILD_DIR / "simpsons-modkit.json"), creator_preview, GAMEDATA)
             except (ValueError, OSError) as error:
                 return False, str(error)
-        if not creator_session:
+        if not creator_session and not experimental_renderer:
             retire_instant_popin_patch()
         if not GAMEDATA.is_dir():
             return False, ("No game data installed yet — use the Install tab to install "
@@ -2757,6 +2783,25 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None):
             return False, ("Game data is incomplete: the movies folder is missing from "
                            f"{GAMEDATA}. Re-run the install from your ISO in the "
                            "Install tab.")
+        if experimental_renderer:
+            experimental_data = USER_DATA.with_name(USER_DATA.name + "-experimental-renderer")
+            cmd = [str(EXPERIMENTAL_RENDERER_BIN), "--game_data_root", str(GAMEDATA),
+                   "--user_data_root", str(experimental_data), "--mods_disabled=true",
+                   "--native_guest_renderer=true",
+                   "--gpu=" + ("d3d12" if PLAT == "Windows" else "vulkan")]
+            env = external_environment()
+            env["DISABLE_LSFG"] = "1"
+            if PLAT == "Linux":
+                env["LD_LIBRARY_PATH"] = str(EXPERIMENTAL_RENDERER_DIR)
+            try:
+                game_proc = subprocess.Popen(cmd, cwd=EXPERIMENTAL_RENDERER_DIR, env=env,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                             **POPEN_NO_WINDOW)
+            except OSError as error:
+                return False, f"Could not start the experimental renderer: {error}"
+            last_game_experimental = True
+            threading.Thread(target=_watch_game_exit, args=(game_proc, None, True), daemon=True).start()
+            return True, "launched"
         if (installed_build_variant() or VARIANT_DEFAULT) == VARIANT_DEFAULT and \
                 (FROZEN or installed_build_variant()) and not cpu_runs_default_build():
             return False, ("This build needs a CPU with AVX2 (Intel from 2013 or AMD from "
@@ -2872,6 +2917,7 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None):
         finally:
             if out is not subprocess.DEVNULL:
                 out.close()  # the child holds its own duplicate of the fd
+        last_game_experimental = False
         if creator_session:
             last_creator_session = creator_session
             try:
@@ -2997,13 +3043,20 @@ def _add_to_steam():
 
 
 def tail_game_log(n=60):
-    logs = sorted((BUILD_DIR / "logs").glob("simpsons_*.log"),
-                  key=lambda p: p.stat().st_mtime, reverse=True)
-    if not logs:
-        return []
+    log_root = EXPERIMENTAL_RENDERER_DIR if last_game_experimental else BUILD_DIR
     try:
-        return logs[0].read_text(errors="replace").splitlines()[-n:]
-    except Exception:
+        log = max((log_root / "logs").glob("simpsons_*.log"),
+                  key=lambda p: p.stat().st_mtime, default=None)
+        if log is None:
+            return []
+        with log.open("rb") as file:
+            end = file.seek(0, os.SEEK_END)
+            start = max(0, end - 256 * 1024)
+            file.seek(start)
+            if start:
+                file.readline(end - start)
+            return file.read(end - file.tell()).decode("utf-8", errors="replace").splitlines()[-n:]
+    except OSError:
         return []
 
 
@@ -3019,6 +3072,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         self.wfile.write(data)
 
@@ -3055,8 +3111,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             html = html.replace("__THEME__", CONFIG.get("ui_theme", "system"))
             return self._send(200, html.encode(), "text/html; charset=utf-8")
         if path == "/launcher-language.js":
-            script = (UI_DIR / "launcher-language.js").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
-            return self._send(200, script.encode(), "text/javascript; charset=utf-8")
+            return self._send(200, (UI_DIR / "launcher-language.js").read_bytes(),
+                              "text/javascript; charset=utf-8")
         if path == "/api/ping":
             return self._send(200, {"app": "simpsons-launcher", "version": VERSION})
         if path == "/mission-editor.js":
@@ -3114,7 +3170,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             return self._send(400, {"ok": False, "msg": "The request needs a valid JSON object."})
         if path == "/api/launch":
-            ok, msg = launch_game(quick_launch=body.get("quick_launch"))
+            ok, msg = launch_game(quick_launch=body.get("quick_launch"),
+                                  experimental_renderer=body.get("experimental_renderer") is True)
             return self._send_api(200 if ok else 409, {"ok": ok, "msg": msg})
         if path == "/api/stop":
             ok, msg = stop_game()

@@ -441,6 +441,10 @@
     <div class="banner" id="inputbanner">
       <span id="inputbannertext">Set up for a <u>controller</u> — to play with keyboard &amp; mouse, turn it on in Settings → Keyboard &amp; mouse.</span>
     </div>
+    <div class="card hidden" id="experimental-renderer-control">
+      <label class="switch"><input type="checkbox" id="experimental-renderer" aria-describedby="experimental-renderer-warning"> Use the experimental native renderer</label>
+      <p class="banner hidden" id="experimental-renderer-warning" role="status">Shadows, particles and parts of the HUD may look different or be missing. This mode uses its own saves and settings. Clear the checkbox to return to the standard renderer.</p>
+    </div>
     <div class="badges" id="platformbadges"></div>
     <div class="row" style="margin-top:18px">
       <button class="bigbtn" id="steambtn">Add to Steam (Gaming Mode)</button>
@@ -1131,6 +1135,11 @@
         • Uses SDL3, Dear ImGui, glslang/SPIRV-Tools, FFmpeg, spdlog, fmt, and the Tracy
         profiler, each under their own open-source licenses.<br>
         • Launcher lettering: Luckiest Guy by Astigmatic, under the Apache License 2.0.<br>
+        • <a href="https://github.com/matas234" target="_blank" rel="noopener">matas234</a> — native renderer and gameplay timing.<br>
+        • <a href="https://github.com/Joakim31" target="_blank" rel="noopener">Joakim31</a> — Spanish launcher translation.<br>
+        • <a href="https://github.com/sobhanhadikhah" target="_blank" rel="noopener">sobhanhadikhah</a> — Apple Silicon port.<br>
+        • MatasValiunas — PlayStation button prompts.<br>
+        • <a href="https://github.com/simonwjackson" target="_blank" rel="noopener">Simon W. Jackson</a> — RecompLauncher integration.<br>
         <span id="aboutgithub"></span>
       </p>
     </div>
@@ -1400,6 +1409,11 @@ async function refresh(){
     const st = await api.get("/api/status");
     const gameEnded = lastStatus && lastStatus.running && !st.running;
     lastStatus = st;
+    const experimental = $("#experimental-renderer");
+    $("#experimental-renderer-control").classList.toggle("hidden", !st.experimental_renderer_available);
+    experimental.disabled = !st.experimental_renderer_available || st.running;
+    if (!st.experimental_renderer_available) experimental.checked = false;
+    updateRendererWarning();
     if (gameEnded && settingsLoaded && !savePending && !savingSettings) loadSettings().catch(() => {});
     renderCapture(st.capture_armed);
     artList = st.art || [];
@@ -1602,12 +1616,17 @@ $("#copylogbtn").onclick = async () => {
 };
 
 /* play / stop / steam */
+function updateRendererWarning() {
+  $("#experimental-renderer-warning").classList.toggle("hidden", !$("#experimental-renderer").checked);
+}
+$("#experimental-renderer").onchange = updateRendererWarning;
 $("#playbtn").onclick = async () => {
   // A setting changed a moment ago is written before the game reads it.
   if (!await flushSettings()) return;
-  api.post("/api/launch").then(r => {
-    $("#playstatus").textContent = r.ok ? "" : ("Launch failed: " + (r.msg || r.error || "unknown error"));
-    refresh();
+  const experimental_renderer = $("#experimental-renderer").checked;
+  api.post("/api/launch", {experimental_renderer}).then(async r => {
+    await refresh();
+    if (!r.ok) $("#playstatus").textContent = ("Launch failed: " + (r.msg || r.error || "unknown error"));
   }).catch(e => { $("#playstatus").textContent = "Launch request failed: " + e; });
 };
 $("#quicklaunchbtn").onclick = async () => {

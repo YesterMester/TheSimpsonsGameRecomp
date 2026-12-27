@@ -29,6 +29,8 @@ permissions:
 
 env:
   LLVM_VERSION: "20.1.8"
+  RELEASE_TAG: ${{ inputs.tag }}
+  EXPERIMENTAL_RENDERER_REVISION: 4fcaecc482ce765483c7a454f5ce3dc47e4942cb
 
 jobs:
   checks:
@@ -41,6 +43,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Validate release tag
+        run: |
+          python3 -c 'import os, re, sys; sys.exit(not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?", os.environ["RELEASE_TAG"]))'
       - name: Check updates, installed settings and Steam shortcuts
         run: |
           python3 tools/bench/launcher_patch_check.py
@@ -51,6 +56,52 @@ jobs:
         run: |
           python3 -m unittest discover -s modkit/tests -p 'test_*.py'
           python3 tools/bench/native_progress_check.py
+
+  security:
+    name: Security review (${{ matrix.language }}${{ matrix.suffix }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: c-cpp
+          - language: python
+          - language: java-kotlin
+          - language: javascript-typescript
+          - language: actions
+          - language: c-cpp
+            fork: true
+            suffix: ', experimental renderer'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.fork
+        with:
+          repository: matas234/TheSimpsonsGameRecomp
+          ref: ${{ env.EXPERIMENTAL_RENDERER_REVISION }}
+          path: renderer-source
+          persist-credentials: false
+      - name: Apply media-parser fixes to the experimental renderer
+        if: matrix.fork
+        run: tools/native-renderer/prepare_experimental_renderer.sh renderer-source
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          source-root: ${{ matrix.fork && 'renderer-source' || '.' }}
+          queries: security-and-quality
+      - uses: github/codeql-action/analyze@v4
+        with:
+          output: sarif
+          upload: never
+          upload-database: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: security-${{ matrix.fork && 'experimental-renderer' || matrix.language }}
+          path: sarif/*.sarif
+          if-no-files-found: error
 
   # ---------------------------------------------------------------- Shaders
   # The shader set for Windows packages: every shader translated ahead of
@@ -159,7 +210,7 @@ jobs:
           # The packaged launcher must know exactly which release it is,
           # otherwise its update checker compares a stale hardcoded VERSION
           # against this very release and nags "update available" forever.
-          $v = "${{ inputs.tag }}".TrimStart("vV")
+          $v = $env:RELEASE_TAG.TrimStart("vV")
           $py = "launcher/launcher.py"
           $src = Get-Content $py -Raw
           # No trailing $ anchor: .NET's (?m)$ matches before \n but not
@@ -189,7 +240,7 @@ jobs:
           python -m pip install PySide6 "certifi==2026.11.20"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-          $v = "${{ inputs.tag }}".TrimStart("vV")
+          $v = $env:RELEASE_TAG.TrimStart("vV")
           $nums = @($v.Split(".") | ForEach-Object { $d = $_ -replace "[^0-9]", ""; if ($d) { [int]$d } else { 0 } })
           while ($nums.Count -lt 4) { $nums += 0 }
           $vt = ($nums[0..3] -join ", ")
@@ -391,7 +442,7 @@ jobs:
         run: |
           # Same reason as the Windows job: the shipped launcher must report
           # this release's own version or it will offer itself as an update.
-          v="${{ inputs.tag }}"
+          v="$RELEASE_TAG"
           v="${v#v}"; v="${v#V}"
           sed -i "s/^VERSION = \".*\"/VERSION = \"$v\"/" launcher/launcher.py
           grep -q "^VERSION = \"$v\"" launcher/launcher.py || {
@@ -624,10 +675,101 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------- Release
+  experimental-renderer:
+    name: Experimental renderer (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Windows
+            runner: windows-latest
+            artifact: renderer-windows-x64
+            preset: win-amd64-relwithdebinfo
+          - platform: Linux
+            runner: ubuntu-24.04
+            artifact: renderer-linux-x64
+            preset: linux-amd64-relwithdebinfo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: matas234/TheSimpsonsGameRecomp
+          ref: ${{ env.EXPERIMENTAL_RENDERER_REVISION }}
+          path: renderer-source
+          persist-credentials: false
+      - name: Apply media-parser fixes
+        shell: bash
+        run: tools/native-renderer/prepare_experimental_renderer.sh renderer-source
+      - name: Install Windows build tools
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $llvm = '22.1.8'
+          Invoke-WebRequest "https://github.com/llvm/llvm-project/releases/download/llvmorg-$llvm/LLVM-$llvm-win64.exe" -OutFile "$env:RUNNER_TEMP\llvm.exe"
+          $install = Start-Process "$env:RUNNER_TEMP\llvm.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "LLVM installer failed: $($install.ExitCode)" }
+          "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
+          choco install ninja -y --no-progress
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+          sudo bash "$RUNNER_TEMP/llvm.sh" 20
+          sudo apt-get update
+          sudo apt-get install -y clang-20 lld-20 ninja-build pkg-config libvulkan-dev \
+            libx11-xcb-dev libxcb1-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev wayland-protocols libudev-dev libasound2-dev libpulse-dev \
+            libpipewire-0.3-dev libdbus-1-dev glslang-tools
+      - name: Build the fork
+        working-directory: renderer-source/simpsons
+        shell: bash
+        env:
+          PRESET: ${{ matrix.preset }}
+        run: |
+          cmake --preset "$PRESET" -DREXSDK_DIR="$PWD/../tools/rexglue-sdk" \
+            -DREXGLUE_ENABLE_TRACY=OFF -DSIMPSONS_X86_MARCH=x86-64-v2 \
+            '-DCMAKE_C_FLAGS=-march=x86-64-v2' '-DCMAKE_CXX_FLAGS=-march=x86-64-v2'
+          cmake --build --preset "$PRESET" --target simpsons
+      - name: Package Windows renderer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory experimental-renderer
+          Copy-Item renderer-source/simpsons/out/build/win-amd64-relwithdebinfo/simpsons.exe experimental-renderer/
+          Copy-Item renderer-source/tools/rexglue-sdk/out/win-amd64/*.dll experimental-renderer/
+          if (!(Test-Path experimental-renderer/rexruntimerd.dll)) { throw 'Missing renderer runtime' }
+          llvm-readobj --file-headers --coff-imports experimental-renderer/simpsons.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item renderer-source/LICENSE experimental-renderer/
+          Set-Content experimental-renderer/revision.txt $env:EXPERIMENTAL_RENDERER_REVISION -Encoding ascii
+          Compress-Archive -Path experimental-renderer -DestinationPath TheSimpsonsGame-Experimental-Renderer-Windows-x64.zip
+      - name: Package Linux renderer
+        if: runner.os == 'Linux'
+        run: |
+          mkdir experimental-renderer
+          cp renderer-source/simpsons/out/build/linux-amd64-relwithdebinfo/simpsons experimental-renderer/
+          cp -L renderer-source/tools/rexglue-sdk/out/linux-amd64/*.so* experimental-renderer/
+          test -s experimental-renderer/librexruntimerd.so
+          dependencies=$(LD_LIBRARY_PATH="$PWD/experimental-renderer" ldd experimental-renderer/simpsons)
+          echo "$dependencies"
+          if [[ "$dependencies" == *'not found'* ]]; then exit 1; fi
+          cp renderer-source/LICENSE experimental-renderer/
+          printf '%s\n' "$EXPERIMENTAL_RENDERER_REVISION" > experimental-renderer/revision.txt
+          tar czf TheSimpsonsGame-Experimental-Renderer-Linux-x64.tar.gz experimental-renderer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: TheSimpsonsGame-Experimental-Renderer-*
+          if-no-files-found: error
+
   release:
     name: GitHub release (latest, non-prerelease)
     if: inputs.assemble_release
-    needs: [windows, linux, android, macos]
+    needs: [windows, linux, android, macos, experimental-renderer, security]
     runs-on: ubuntu-latest
     permissions:
       contents: write

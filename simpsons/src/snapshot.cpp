@@ -60,9 +60,11 @@
 
 #if REX_PLATFORM_WIN32
 #include <windows.h>
-#else
+#elif REX_PLATFORM_LINUX
 #include <sys/prctl.h>
 #include <sys/syscall.h>
+#include <unistd.h>
+#else
 #include <unistd.h>
 #endif
 

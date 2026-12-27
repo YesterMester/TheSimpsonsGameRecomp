@@ -37,6 +37,9 @@ tools/rexglue-sdk/build/
 tools/rexglue-sdk/out/
 tools/XenonRecomp/build/
 tools/extract-xiso/build/
+The Simpsons Game.app/
+The Simpsons Game Launcher.app/
+game_data/
 build/
 *.o
 *.so.orig

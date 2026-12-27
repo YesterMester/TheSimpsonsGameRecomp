@@ -424,12 +424,16 @@ void TickCutsceneSkip(PPCContext& ctx, uint8_t* base) {
   }
 }
 
+REXCVAR_DEFINE_BOOL(skip_intro, false, "Game",
+                    "Skip the intro logo videos (EA, Fox, Gracie Films) on boot");
+
 REX_FUNC(sub_826B8B70) {
   const uint32_t movie = ctx.r3.u32;
   const uint32_t descriptor = ctx.r4.u32;
   const bool quick_boot =
       REXCVAR_GET(mods_editor_preview) || !REXCVAR_GET(quick_launch_level).empty();
-  if (quick_boot && descriptor) {
+  const bool skip_logos = quick_boot || REXCVAR_GET(skip_intro);
+  if (skip_logos && descriptor) {
     const auto name = LoadGuestU32(base, descriptor);
     std::string_view path =
         name ? reinterpret_cast<const char*>(simpsons::GuestToHost(base, name)) : "";
@@ -437,8 +441,8 @@ REX_FUNC(sub_826B8B70) {
     const auto file = path.substr(slash == std::string_view::npos ? 0 : slash + 1);
     const bool is_logo =
         file.starts_with("ealogo") || file.starts_with("foxlogo") || file.starts_with("gracielogo");
-    if (is_logo || LoadGuestU32(base, 0x82D08C98) < 9) {
-      REXLOG_INFO("[cutscene-skip] quick-launch skipping movie {}", path);
+    if (is_logo || (quick_boot && LoadGuestU32(base, 0x82D08C98) < 9)) {
+      REXLOG_INFO("[cutscene-skip] skipping intro/logo movie {}", path);
       ctx.r4.u64 = 0;
     }
   }

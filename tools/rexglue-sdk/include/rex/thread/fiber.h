@@ -15,7 +15,9 @@
 #include <cstddef>
 
 #if REX_PLATFORM_LINUX || REX_PLATFORM_MAC
+#if !REX_PLATFORM_ANDROID && !REX_PLATFORM_MAC
 #include <ucontext.h>
+#endif
 #include <cstdint>
 #include <vector>
 #endif
@@ -51,7 +53,7 @@ struct Fiber {
 #if REX_PLATFORM_WIN32
   void* handle_ = nullptr;
   bool is_thread_fiber_ = false;
-#elif REX_PLATFORM_ANDROID
+#elif REX_PLATFORM_ANDROID || (REX_PLATFORM_MAC && REX_ARCH_ARM64)
   // AAPCS64 callee-saved registers, stack and floating-point environment.
   // Android's libc does not provide makecontext/swapcontext.
   struct alignas(16) Context {

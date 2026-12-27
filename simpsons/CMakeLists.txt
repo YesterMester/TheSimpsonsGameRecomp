@@ -184,6 +184,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"
         $<$<CONFIG:RelWithDebInfo,Release>:-O3>
         -march=${SIMPSONS_X86_MARCH}
     )
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|AppleClang|GNU"
+   AND CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|ARM64|arm64")
+    target_compile_options(simpsons PRIVATE
+        $<$<CONFIG:RelWithDebInfo,Release>:-O3>
+    )
 endif()
 
 # Recompiled functions keep the guest condition register fields, CTR, XER and
@@ -236,7 +241,7 @@ endif()
 # a weak alias.
 option(SIMPSONS_DIRECT_GUEST_CALLS "Let the compiler inline calls between recompiled functions" ON)
 if(SIMPSONS_DIRECT_GUEST_CALLS AND Python3_Interpreter_FOUND
-   AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
+   AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU" AND NOT APPLE)
     set(direct_dir "${CMAKE_CURRENT_BINARY_DIR}/direct_calls")
     set(direct_units ${recomp_units})
     set(direct_headers)

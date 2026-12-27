@@ -1,7 +1,8 @@
 # The Simpsons Game Recompiled
 
-A native port of *The Simpsons Game* (Xbox 360, 2007) for Linux, Steam Deck and Windows, with an
-Android ARM64 development preview, made by statically recompiling the original game code.
+A native port of *The Simpsons Game* (Xbox 360, 2007) for Linux, Steam Deck, Windows, and
+macOS (Apple Silicon / Metal), with an Android ARM64 development preview, made by statically
+recompiling the original game code.
 
 The game's PowerPC executable is translated ahead of time into C++ and compiled for x86-64 or
 Android ARM64, so the
@@ -42,6 +43,7 @@ separately in [Native GPU progress](#native-gpu-progress).
 | Steam Deck | Playable, and the main test platform |
 | Windows (x86-64) | Playable, less tested than Linux, mostly on Steam Deck hardware |
 | Android (ARM64) | Development preview; tried on a Pixel 9 Pro so far |
+| macOS (Apple Silicon / ARM64) | Playable via Metal (MoltenVK) and SDL3; tested on Apple M3 Pro |
 
 The game boots, plays its videos, saves and loads, and runs its levels. See
 [Known issues](#known-issues) for what still misbehaves.
@@ -597,6 +599,45 @@ python launcher\launcher.py
 Windows builds include the Vulkan and Direct3D 12 renderers; the launcher's settings choose
 between them. Add `-DREXGLUE_USE_D3D11=ON` when configuring to include the experimental Direct3D 11
 renderer, as the release builds do. Without PySide6 the launcher opens in your web browser instead of its own window.
+
+### macOS (Apple Silicon / Metal)
+
+Requirements: Apple Silicon Mac (ARM64), Xcode Command Line Tools (`AppleClang >= 16`), CMake 3.25
+or newer, Ninja, and Homebrew `vulkan-loader` + `molten-vk`.
+
+```sh
+brew install cmake ninja vulkan-loader molten-vk
+
+git clone https://github.com/YesterMester/TheSimpsonsGameRecomp.git
+cd TheSimpsonsGameRecomp/simpsons
+cmake --preset mac-arm64-relwithdebinfo \
+      -DREXSDK_DIR="$PWD/../tools/rexglue-sdk"
+cmake --build --preset mac-arm64-relwithdebinfo --target simpsons -j 6
+cd ..
+
+# Build extract-xiso and extract your own Xbox 360 ISO into game_data/
+cmake -S tools/extract-xiso -B tools/extract-xiso/build -G Ninja
+cmake --build tools/extract-xiso/build
+./tools/extract-xiso/build/extract-xiso -d game_data -s -x "Simpsons Game, The (USA).iso"
+
+# Launch the game from Terminal, or build a double-clickable macOS .app bundle
+./Play-macOS.sh
+
+# Build standalone "The Simpsons Game.app" (prompts to select your Xbox 360 ISO on first run if game_data is missing)
+./tools/build_macos_app.sh
+open "The Simpsons Game.app"
+```
+
+Notes for macOS Apple Silicon:
+- **Rendering:** Uses Vulkan over Metal via MoltenVK (`VK_EXT_metal_surface` + `CAMetalLayer`) with
+  `render_target_path_vulkan = "native"` and FIFO VSync. `MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0`
+  is set automatically so both menus/title screens and 3D gameplay render cleanly.
+- **Audio & Input:** Low-latency stereo CoreAudio via SDL3, with simultaneous gamepad and
+  keyboard/mouse support (`mnk_mode = true`).
+- **Configuration:** Edit `simpsons.toml` (flat top-level ReXGlue keys) or adjust **Frame rate**,
+  **Resolution**, **Render resolution**, audio, and controls in-game via
+  **Options → Recomp settings** or the **F4** runtime overlay. Use **Exit application** in the
+  Options / Recomp settings menu (or the **F4** overlay) to save and close cleanly.
 
 ### Android development
 

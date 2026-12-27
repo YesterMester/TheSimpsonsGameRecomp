@@ -24,8 +24,12 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
 
 #include <pthread.h>
 #include <semaphore.h>
+#if !REX_PLATFORM_MAC
 #include <sys/eventfd.h>
 #include <sys/syscall.h>
+#else
+#include <dispatch/dispatch.h>
+#endif
 #include <sys/time.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -110,13 +114,31 @@ enum class SignalType {
 };
 
 int GetSystemSignal(SignalType num) {
+#if REX_PLATFORM_MAC
+  switch (num) {
+    case SignalType::kThreadSuspend:
+      return SIGUSR1;
+    case SignalType::kThreadUserCallback:
+      return SIGUSR2;
+    default:
+      assert_always();
+      return SIGUSR1;
+  }
+#else
   auto result = SIGRTMIN + static_cast<int>(num);
   assert_true(result < SIGRTMAX);
   return result;
+#endif
 }
 
 SignalType GetSystemSignalType(int num) {
+#if REX_PLATFORM_MAC
+  if (num == SIGUSR1) return SignalType::kThreadSuspend;
+  if (num == SIGUSR2) return SignalType::kThreadUserCallback;
+  return SignalType::k_Count;
+#else
   return static_cast<SignalType>(num - SIGRTMIN);
+#endif
 }
 
 std::array<std::atomic<bool>, static_cast<size_t>(SignalType::k_Count)> signal_handler_installed =
@@ -145,7 +167,13 @@ void EnableAffinityConfiguration() {}
 // uint64_t ticks() { return mach_absolute_time(); }
 
 uint32_t current_thread_system_id() {
+#if REX_PLATFORM_MAC
+  uint64_t tid = 0;
+  pthread_threadid_np(nullptr, &tid);
+  return static_cast<uint32_t>(tid);
+#else
   return static_cast<uint32_t>(syscall(SYS_gettid));
+#endif
 }
 
 void MaybeYield() {
@@ -665,7 +693,11 @@ class PosixCondition<Thread> : public PosixConditionBase {
         exit_code_(0),
         state_(State::kUninitialized),
         suspend_count_(0) {
+#if REX_PLATFORM_MAC
+    suspend_sem_ = dispatch_semaphore_create(0);
+#else
     sem_init(&suspend_sem_, 0, 0);
+#endif
 #if REX_PLATFORM_ANDROID
     android_pre_api_26_name_[0] = '\0';
 #endif
@@ -707,7 +739,11 @@ class PosixCondition<Thread> : public PosixConditionBase {
         exit_code_(0),
         state_(State::kRunning),
         suspend_count_(0) {
+#if REX_PLATFORM_MAC
+    suspend_sem_ = dispatch_semaphore_create(0);
+#else
     sem_init(&suspend_sem_, 0, 0);
+#endif
 #if REX_PLATFORM_ANDROID
     android_pre_api_26_name_[0] = '\0';
 #endif
@@ -751,7 +787,13 @@ class PosixCondition<Thread> : public PosixConditionBase {
     WaitStarted();
     std::unique_lock<std::mutex> lock(state_mutex_);
     if (state_ != State::kUninitialized && state_ != State::kFinished) {
+#if REX_PLATFORM_MAC
+      if (pthread_equal(thread_, pthread_self())) {
+        pthread_setname_np(std::string(name).c_str());
+      }
+#else
       pthread_setname_np(thread_, std::string(name).c_str());
+#endif
 #if REX_PLATFORM_ANDROID
       SetAndroidPreApi26Name(name);
 #endif
@@ -769,10 +811,21 @@ class PosixCondition<Thread> : public PosixConditionBase {
   }
 #endif
 
-  uint32_t system_id() const { return static_cast<uint32_t>(thread_); }
+  uint32_t system_id() const {
+#if REX_PLATFORM_MAC
+    uint64_t tid = 0;
+    pthread_threadid_np(thread_, &tid);
+    return static_cast<uint32_t>(tid);
+#else
+    return static_cast<uint32_t>(thread_);
+#endif
+  }
 
   uint64_t affinity_mask() {
     WaitStarted();
+#if REX_PLATFORM_MAC
+    return ~uint64_t(0);
+#else
     cpu_set_t cpu_set;
 #if REX_PLATFORM_ANDROID
     if (sched_getaffinity(pthread_gettid_np(thread_), sizeof(cpu_set_t), &cpu_set) != 0) {
@@ -790,10 +843,14 @@ class PosixCondition<Thread> : public PosixConditionBase {
       result |= set << i;
     }
     return result;
+#endif
   }
 
   void set_affinity_mask(uint64_t mask) {
     WaitStarted();
+#if REX_PLATFORM_MAC
+    (void)mask;
+#else
     cpu_set_t cpu_set;
     CPU_ZERO(&cpu_set);
     for (auto i = 0u; i < 64; i++) {
@@ -809,6 +866,7 @@ class PosixCondition<Thread> : public PosixConditionBase {
     if (pthread_setaffinity_np(thread_, sizeof(cpu_set_t), &cpu_set) != 0) {
       assert_always();
     }
+#endif
 #endif
   }
 
@@ -861,12 +919,16 @@ class PosixCondition<Thread> : public PosixConditionBase {
       return;
     }
 
+#if REX_PLATFORM_MAC
+    int result = pthread_kill(thread_, GetSystemSignal(SignalType::kThreadUserCallback));
+#elif REX_PLATFORM_ANDROID
     sigval value{};
     value.sival_ptr = this;
-#if REX_PLATFORM_ANDROID
     int result = sigqueue(pthread_gettid_np(thread_),
                           GetSystemSignal(SignalType::kThreadUserCallback), value);
 #else
+    sigval value{};
+    value.sival_ptr = this;
     int result = pthread_sigqueue(thread_, GetSystemSignal(SignalType::kThreadUserCallback), value);
 #endif
     if (result != 0) {
@@ -912,7 +974,11 @@ class PosixCondition<Thread> : public PosixConditionBase {
     if (suspend_count_ == 0 && state_ == State::kSuspended) {
       state_ = State::kRunning;
       // Async-signal-safe wakeup for WaitSuspended() from signal handler path.
+#if REX_PLATFORM_MAC
+      dispatch_semaphore_signal(suspend_sem_);
+#else
       sem_post(&suspend_sem_);
+#endif
     }
     state_signal_.notify_all();
     return true;
@@ -990,10 +1056,14 @@ class PosixCondition<Thread> : public PosixConditionBase {
 
   /// Uses sem_wait because it may be called from signal handler context.
   void WaitSuspended() {
+#if REX_PLATFORM_MAC
+    dispatch_semaphore_wait(suspend_sem_, DISPATCH_TIME_FOREVER);
+#else
     int ret;
     do {
       ret = sem_wait(&suspend_sem_);
     } while (ret == -1 && errno == EINTR);
+#endif
   }
 
   void* native_handle() const override { return reinterpret_cast<void*>(thread_); }
@@ -1005,14 +1075,25 @@ class PosixCondition<Thread> : public PosixConditionBase {
     if (thread_) {
       pthread_join(thread_, nullptr);
     }
+#if REX_PLATFORM_MAC
+    if (suspend_sem_) {
+      dispatch_release(suspend_sem_);
+      suspend_sem_ = nullptr;
+    }
+#else
     sem_destroy(&suspend_sem_);
+#endif
   }
   pthread_t thread_;
   bool signaled_;
   int exit_code_;
   State state_;             // Protected by state_mutex_
   uint32_t suspend_count_;  // Protected by state_mutex_
+#if REX_PLATFORM_MAC
+  dispatch_semaphore_t suspend_sem_;
+#else
   sem_t suspend_sem_;
+#endif
   mutable std::mutex state_mutex_;
   mutable std::mutex callback_mutex_;
   mutable std::condition_variable state_signal_;
@@ -1481,7 +1562,11 @@ void Thread::Exit(int exit_code) {
 }
 
 void set_current_thread_name(const std::string_view name) {
+#if REX_PLATFORM_MAC
+  pthread_setname_np(std::string(name).c_str());
+#else
   pthread_setname_np(pthread_self(), std::string(name).c_str());
+#endif
 #if REX_PLATFORM_ANDROID
   if (!android_pthread_getname_np_ && current_thread_) {
     current_thread_->condition().SetAndroidPreApi26Name(name);

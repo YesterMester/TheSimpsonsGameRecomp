@@ -29,6 +29,9 @@
 #include <ftw.h>
 #include <libgen.h>
 #include <pwd.h>
+#if REX_PLATFORM_MAC
+#include <mach-o/dyld.h>
+#endif
 
 namespace rex {
 
@@ -51,10 +54,20 @@ std::filesystem::path to_path(const std::u16string_view source) {
 namespace filesystem {
 
 std::filesystem::path GetExecutablePath() {
+#if REX_PLATFORM_MAC
+  uint32_t size = 0;
+  _NSGetExecutablePath(nullptr, &size);
+  std::string buff(size, '\0');
+  if (_NSGetExecutablePath(buff.data(), &size) == 0) {
+    return std::filesystem::weakly_canonical(buff.c_str());
+  }
+  return {};
+#else
   char buff[FILENAME_MAX] = "";
   readlink("/proc/self/exe", buff, FILENAME_MAX);
   std::string s(buff);
   return s;
+#endif
 }
 
 std::filesystem::path GetExecutableFolder() {
@@ -86,7 +99,11 @@ std::filesystem::path GetUserFolder() {
     home = pw->pw_dir;
   }
 
+#if REX_PLATFORM_MAC
+  return std::filesystem::path(home) / "Library" / "Application Support";
+#else
   return std::filesystem::path(home) / ".local" / "share";
+#endif
 }
 
 std::filesystem::path GetLegacyUserFolder() {
@@ -99,11 +116,19 @@ FILE* OpenFile(const std::filesystem::path& path, const std::string_view mode) {
 }
 
 bool Seek(FILE* file, int64_t offset, int origin) {
+#if REX_PLATFORM_MAC
+  return fseeko(file, off_t(offset), origin) == 0;
+#else
   return fseeko64(file, off64_t(offset), origin) == 0;
+#endif
 }
 
 int64_t Tell(FILE* file) {
+#if REX_PLATFORM_MAC
+  return int64_t(ftello(file));
+#else
   return int64_t(ftello64(file));
+#endif
 }
 
 bool TruncateStdioFile(FILE* file, uint64_t length) {
@@ -114,7 +139,11 @@ bool TruncateStdioFile(FILE* file, uint64_t length) {
   if (position < 0) {
     return false;
   }
+#if REX_PLATFORM_MAC
+  if (ftruncate(fileno(file), off_t(length))) {
+#else
   if (ftruncate64(fileno(file), off64_t(length))) {
+#endif
     return false;
   }
   if (uint64_t(position) > length) {

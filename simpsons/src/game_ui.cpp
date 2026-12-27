@@ -169,7 +169,18 @@ uint16_t NextPress() {
 class Listener final : public rex::ui::WindowInputListener {
  public:
   void OnKeyDown(rex::ui::KeyEvent& e) override {
-    if (!IsOpen() || e.is_handled())
+    if (e.is_handled())
+      return;
+#if REX_PLATFORM_MAC
+    // On MacBooks F2 is often Brightness Up; allow Cmd+D anytime to toggle the Debug Menu.
+    if (e.is_super_pressed() && e.virtual_key() == rex::ui::VirtualKey::kD) {
+      if (!e.prev_state())
+        Toggle(Screen::kDebugMenu);
+      e.set_handled(true);
+      return;
+    }
+#endif
+    if (!IsOpen())
       return;
     // Menu input stops here before the system binds run. Keep the menu's
     // own shortcut available so the same key can close it again.

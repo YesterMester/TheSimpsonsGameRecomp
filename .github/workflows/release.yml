@@ -682,10 +682,34 @@ jobs:
           printf '#include <thread>\nint main() { std::jthread thread([](std::stop_token) {}); }\n' |
             xcrun clang++ -target arm64-apple-macosx14.0 -std=c++20 -x c++ - -o "$RUNNER_TEMP/check-jthread"
           "$RUNNER_TEMP/check-jthread"
-      - name: Install Vulkan loader and MoltenVK
+      - uses: actions/checkout@v4
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 6802bb4733b63ed5efd3adb308a6c885ef180ea1 # vulkan-sdk-1.4.363.0
+          path: .build-deps/vulkan-headers
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: KhronosGroup/Vulkan-Loader
+          ref: fa218055ff4948b159f31d43f800c808a13d51df # vulkan-sdk-1.4.363.0
+          path: .build-deps/vulkan-loader
+          persist-credentials: false
+      - name: Build the Vulkan loader for macOS 14 and install MoltenVK
         run: |
           test "$(uname -m)" = arm64
-          brew install vulkan-loader molten-vk
+          brew install molten-vk
+          cmake -S .build-deps/vulkan-headers -B "$RUNNER_TEMP/vulkan-headers-build" -G Ninja \
+            -DVULKAN_HEADERS_ENABLE_TESTS=OFF -DVULKAN_HEADERS_ENABLE_MODULE=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/vulkan-headers"
+          cmake --install "$RUNNER_TEMP/vulkan-headers-build"
+          cmake -S .build-deps/vulkan-loader -B "$RUNNER_TEMP/vulkan-loader-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DCMAKE_INSTALL_NAME_DIR=@rpath \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/vulkan-loader" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DVulkanHeaders_DIR="$RUNNER_TEMP/vulkan-headers/share/cmake/VulkanHeaders" -DBUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/vulkan-loader-build" --parallel 3
+          cmake --install "$RUNNER_TEMP/vulkan-loader-build"
+          test -f "$RUNNER_TEMP/vulkan-loader/lib/libvulkan.1.dylib"
       - name: Check the native SwiftUI launcher
         run: swiftc -target arm64-apple-macosx14.0 -typecheck tools/macos-launcher/LauncherMain.swift
       - name: Configure and build
@@ -699,7 +723,7 @@ jobs:
         run: |
           base="$RUNNER_TEMP/The Simpsons Game.app"
           app="$RUNNER_TEMP/The Simpsons Game Launcher.app"
-          tools/build_macos_app.sh "$base"
+          MACOS_VULKAN_LOADER="$RUNNER_TEMP/vulkan-loader/lib/libvulkan.1.dylib" tools/build_macos_app.sh "$base"
           MACOS_BASE_APP="$base" tools/macos-launcher/build-launcher.sh "$app"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${RELEASE_TAG#v}" "$app/Contents/Info.plist"
           codesign --force --deep --sign - "$app"

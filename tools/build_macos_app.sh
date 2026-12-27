@@ -56,15 +56,19 @@ chmod +x "$MACOS_DIR/simpsons" "$MACOS_DIR/extract-xiso"
 # Update rpath on bundled simpsons binary so it finds Frameworks/librexruntimerd.dylib
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$MACOS_DIR/simpsons" 2>/dev/null || true
 
-# Bundle MoltenVK & Vulkan loader from Homebrew if present (makes .app self-contained)
-for lib in \
-  "/opt/homebrew/lib/libvulkan.1.dylib" \
-  "/usr/local/lib/libvulkan.1.dylib"; do
-  if [[ -f "$lib" ]]; then
-    cp -L "$lib" "$FRAMEWORKS_DIR/libvulkan.1.dylib"
-    break
-  fi
-done
+# Release builds provide a loader compiled for the app's deployment target.
+if [[ -n "${MACOS_VULKAN_LOADER:-}" ]]; then
+  cp -L "$MACOS_VULKAN_LOADER" "$FRAMEWORKS_DIR/libvulkan.1.dylib"
+else
+  for lib in \
+    "/opt/homebrew/lib/libvulkan.1.dylib" \
+    "/usr/local/lib/libvulkan.1.dylib"; do
+    if [[ -f "$lib" ]]; then
+      cp -L "$lib" "$FRAMEWORKS_DIR/libvulkan.1.dylib"
+      break
+    fi
+  done
+fi
 for mvk in \
   "/opt/homebrew/lib/libMoltenVK.dylib" \
   "/usr/local/lib/libMoltenVK.dylib"; do

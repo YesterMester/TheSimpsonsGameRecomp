@@ -671,6 +671,13 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Select Xcode 26 for C++20 stop tokens
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_26.3.app
+          xcodebuild -version
+          printf '#include <thread>\nint main() { std::jthread thread([](std::stop_token) {}); }\n' |
+            xcrun clang++ -target arm64-apple-macosx14.0 -std=c++20 -x c++ - -o "$RUNNER_TEMP/check-jthread"
+          "$RUNNER_TEMP/check-jthread"
       - name: Install Vulkan loader and MoltenVK
         run: |
           test "$(uname -m)" = arm64

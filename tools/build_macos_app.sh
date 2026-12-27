@@ -30,7 +30,8 @@ if [[ ! -f "$RUNTIME_DYLIB" ]]; then
 fi
 if [[ ! -x "$EXTRACT_XISO" ]]; then
   echo "Building extract-xiso..."
-  cmake -S "$REPO_DIR/tools/extract-xiso" -B "$REPO_DIR/tools/extract-xiso/build" -G Ninja
+  cmake -S "$REPO_DIR/tools/extract-xiso" -B "$REPO_DIR/tools/extract-xiso/build" -G Ninja \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
   cmake --build "$REPO_DIR/tools/extract-xiso/build"
 fi
 

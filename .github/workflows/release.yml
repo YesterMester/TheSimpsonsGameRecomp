@@ -664,6 +664,8 @@ jobs:
             Frameworks/libvulkan.1.dylib Frameworks/libMoltenVK.dylib; do
             lipo -verify_arch arm64 "$app/Contents/$binary"
             otool -L "$app/Contents/$binary"
+            minimum="$(xcrun vtool -arch arm64 -show-build "$app/Contents/$binary" | awk '$1 == "minos" {print $2}')"
+            python3 -c 'import sys; sys.exit(0 if sys.argv[1] and tuple(map(int, sys.argv[1].split("."))) <= (14, 0, 0) else "Incompatible macOS minimum: " + sys.argv[1])' "$minimum"
           done
           ditto -c -k --keepParent "$app" TheSimpsonsGame-Recompiled-macOS-arm64.zip
       - uses: actions/upload-artifact@v4

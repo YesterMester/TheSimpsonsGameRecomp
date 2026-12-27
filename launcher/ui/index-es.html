@@ -1,0 +1,2273 @@
+<!doctype html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Simpsons Game — Recompilado</title>
+<script>
+  // El tema se aplica antes del primer renderizado para evitar un parpadeo del
+  // otro tema. El servidor rellena la opción guardada: system, light o dark.
+  (function () {
+    var android = typeof window.AndroidLauncher !== "undefined";
+    if (android) document.documentElement.dataset.platform = "android";
+    var pref = android ? window.AndroidLauncher.theme() : "__THEME__";
+    var forced = /[?&]theme=(light|dark)/.exec(location.search);
+    if (forced) pref = forced[1];
+    var dark = pref === "dark" || (pref !== "light" && window.matchMedia &&
+               window.matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  })();
+</script>
+<style>
+  @font-face{font-family:"Luckiest Guy"; src:url("/fonts/LuckiestGuy-Regular.ttf") format("truetype"); font-display:swap}
+
+  /* Dos temas al estilo de la serie: un cielo de día con las nubes esponjosas
+     de la intro y Springfield de noche. Todo está dibujado como una animación
+     tradicional: contornos oscuros gruesos, colores planos y sombra dura. */
+  :root{
+    --display:"Luckiest Guy", "Arial Black", Impact, sans-serif;
+    --body:"Segoe UI", "Noto Sans", Ubuntu, Roboto, -apple-system, Arial, sans-serif;
+    --mono:"SF Mono", Consolas, "DejaVu Sans Mono", monospace;
+    --yellow:#FFD90F; --yellow-hover:#FFE44D; --yellow-ink:#2B2100;
+    --pink:#FF5FA2; --orange:#F2711C; --green:#4FA83D; --red:#D8432B;
+    --radius:18px; --radius-sm:12px;
+  }
+  :root[data-theme="light"]{
+    color-scheme:light;
+    --sky-top:#2E9BEA; --sky-bottom:#B9E3FF;
+    --ink:#1D1A17; --shadow:#1D1A17;
+    --surface:#FFFFFF; --surface-2:#F2F6FB; --surface-3:#E3ECF7;
+    --line:rgba(29,26,23,.14);
+    --text:#1D2230; --text-dim:#4A5366; --text-faint:#717A8E;
+    --blue:#1D6FCC; --blue-soft:#DDEBFF; --blue-ink:#0E3E7A;
+    --green-soft:#E1F4D9; --green-ink:#24561A;
+    --yellow-soft:#FFF5C2; --yellow-soft-ink:#5E4A00;
+    --red-soft:#FFE1DB; --red-ink:#7A2214;
+    --console-bg:#1C2333; --console-text:#E6ECF7;
+    --cloud:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 180'><g fill='%23cfe5f8' transform='translate(0 12)'><circle cx='112' cy='96' r='56'/><circle cx='182' cy='70' r='72'/><circle cx='262' cy='88' r='60'/><circle cx='326' cy='112' r='42'/><circle cx='66' cy='122' r='38'/><rect x='60' y='104' width='290' height='56' rx='28'/></g><g fill='%23ffffff'><circle cx='112' cy='96' r='56'/><circle cx='182' cy='70' r='72'/><circle cx='262' cy='88' r='60'/><circle cx='326' cy='112' r='42'/><circle cx='66' cy='122' r='38'/><rect x='60' y='104' width='290' height='56' rx='28'/></g></svg>");
+    --stars:none;
+  }
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --sky-top:#050A1C; --sky-bottom:#1B2C59;
+    --ink:#03050C; --shadow:#03050C;
+    --surface:#17213D; --surface-2:#1F2B4C; --surface-3:#2A3A63;
+    --line:rgba(220,230,255,.12);
+    --text:#F6F2E6; --text-dim:#B6BFD6; --text-faint:#8590AC;
+    --blue:#6DB7FF; --blue-soft:rgba(109,183,255,.15); --blue-ink:#CFE6FF;
+    --green-soft:rgba(79,168,61,.18); --green-ink:#CDEBC0;
+    --yellow-soft:rgba(255,217,15,.13); --yellow-soft-ink:#FFE88A;
+    --red-soft:rgba(216,67,43,.18); --red-ink:#FFC4B8;
+    --console-bg:#090E20; --console-text:#DCE4F5;
+    --cloud:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 180'><g fill='%23182650' transform='translate(0 12)'><circle cx='112' cy='96' r='56'/><circle cx='182' cy='70' r='72'/><circle cx='262' cy='88' r='60'/><circle cx='326' cy='112' r='42'/><circle cx='66' cy='122' r='38'/><rect x='60' y='104' width='290' height='56' rx='28'/></g><g fill='%23223463'><circle cx='112' cy='96' r='56'/><circle cx='182' cy='70' r='72'/><circle cx='262' cy='88' r='60'/><circle cx='326' cy='112' r='42'/><circle cx='66' cy='122' r='38'/><rect x='60' y='104' width='290' height='56' rx='28'/></g></svg>");
+    --stars:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><g fill='%23ffffff' fill-opacity='.85'><circle cx='14' cy='22' r='1.3'/><circle cx='82' cy='61' r='1'/><circle cx='151' cy='17' r='1.6'/><circle cx='211' cy='92' r='1.1'/><circle cx='41' cy='133' r='1.4'/><circle cx='121' cy='171' r='1'/><circle cx='231' cy='203' r='1.5'/><circle cx='181' cy='241' r='1'/><circle cx='71' cy='221' r='1.2'/><circle cx='251' cy='31' r='.9'/><circle cx='101' cy='111' r='.8'/></g></svg>");
+  }
+
+  *{box-sizing:border-box; margin:0; padding:0}
+  body{font-family:var(--body); color:var(--text); min-height:100vh; line-height:1.45;
+    background-color:var(--sky-bottom)}
+  /* El cielo va en su propia capa fija para que se dibuje una sola vez y no en
+     cada cambio de la página: la ventana del launcher usa renderizado por software
+     y repintar las nubes mantenía ocupado un núcleo del CPU mientras corría el juego. */
+  body::before{content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+    will-change:transform;
+    background-image:var(--cloud), var(--cloud), var(--cloud), var(--cloud), var(--stars),
+      linear-gradient(180deg, var(--sky-top) 0%, var(--sky-bottom) 100%);
+    background-repeat:no-repeat, no-repeat, no-repeat, no-repeat, repeat, no-repeat;
+    background-size:340px auto, 430px auto, 300px auto, 470px auto, 260px 260px, 100% 100%;
+    background-position:-70px 120px, calc(100% + 90px) 24px, 80% 64%, 4% 92%, 0 0, 0 0}
+
+  .wrap{max-width:1120px; margin:0 auto; padding:22px 24px 60px}
+  .hidden{display:none !important}
+  a{color:var(--blue); font-weight:600; text-decoration:none} a:hover{text-decoration:underline}
+  code{font-family:var(--mono); font-size:.92em; background:var(--surface-2); padding:1px 5px; border-radius:6px}
+
+  /* ---------------------------------------------------------------- header */
+  header{display:flex; align-items:center; gap:16px}
+  .donut{width:58px; height:58px; border-radius:50%; flex:none; position:relative; cursor:pointer;
+    background:radial-gradient(circle at 50% 50%, var(--sky-top) 0 9px, var(--ink) 9px 11.5px, var(--pink) 11.5px 22px, #E9A24A 22px 25.5px, var(--ink) 25.5px 29px);
+    box-shadow:0 4px 0 var(--ink)}
+  :root[data-theme="dark"] .donut{background:radial-gradient(circle at 50% 50%, #0d1735 0 9px, var(--ink) 9px 11.5px, var(--pink) 11.5px 22px, #E9A24A 22px 25.5px, var(--ink) 25.5px 29px)}
+  .donut.fast{animation:spin .6s linear 2}
+  .donut i{position:absolute; width:6px; height:2.5px; border-radius:2px}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .titles{display:flex; flex-direction:column; align-items:flex-start}
+  h1{font-family:var(--display); font-weight:normal; font-size:36px; line-height:1; letter-spacing:.5px;
+    color:var(--yellow); padding-top:4px;
+    text-shadow:-2px -2px 0 var(--ink), 2px -2px 0 var(--ink), -2px 2px 0 var(--ink), 2px 2px 0 var(--ink),
+      0 -2px 0 var(--ink), 0 2px 0 var(--ink), -2px 0 0 var(--ink), 2px 0 0 var(--ink), 0 5px 0 var(--ink)}
+  .subtitle{font-family:var(--display); font-size:13px; letter-spacing:2px; color:#fff; background:var(--blue);
+    border:2.5px solid var(--ink); border-radius:999px; padding:4px 12px 2px; margin-top:8px;
+    transform:rotate(-2deg); box-shadow:0 3px 0 var(--ink)}
+  :root[data-theme="dark"] .subtitle{background:#2F6FD6}
+  .headerspacer{flex:1}
+  .verchip{font-family:var(--mono); font-size:12px; font-weight:700; color:var(--text);
+    background:var(--surface); border:2.5px solid var(--ink); border-radius:999px; padding:6px 12px;
+    box-shadow:0 3px 0 var(--ink)}
+  .themebtn{width:44px; height:44px; border-radius:50%; border:3px solid var(--ink); background:var(--surface);
+    color:var(--text); display:flex; align-items:center; justify-content:center; cursor:pointer;
+    box-shadow:0 3px 0 var(--ink); transition:transform .08s}
+  .themebtn:hover{transform:translateY(-1px)}
+  .themebtn:active{transform:translateY(3px); box-shadow:0 0 0 var(--ink)}
+  .themebtn svg{width:22px; height:22px}
+  :root[data-theme="light"] .themebtn .sun{display:none}
+  :root[data-theme="dark"] .themebtn .moon{display:none}
+
+  /* ------------------------------------------------------------------- nav */
+  nav{display:flex; gap:8px; flex-wrap:wrap; margin:20px 0 22px}
+  nav button{font-family:var(--display); font-size:16px; letter-spacing:.6px; color:var(--text);
+    background:var(--surface); border:3px solid var(--ink); border-radius:999px; padding:9px 18px 6px;
+    box-shadow:0 4px 0 var(--ink); cursor:pointer; transition:transform .08s, background .12s}
+  nav button:hover{transform:translateY(-1px)}
+  nav button:active{transform:translateY(3px); box-shadow:0 1px 0 var(--ink)}
+  nav button.active{background:var(--yellow); color:var(--yellow-ink)}
+
+  /* ----------------------------------------------------------------- cards */
+  .card{background:var(--surface); border:3px solid var(--ink); border-radius:var(--radius);
+    padding:20px 22px; margin-bottom:20px; box-shadow:0 6px 0 var(--shadow)}
+  h2{font-family:var(--display); font-weight:normal; font-size:21px; letter-spacing:.6px; color:var(--text);
+    display:flex; align-items:center; gap:10px; margin-bottom:14px; line-height:1.1}
+  h2::before{content:""; width:18px; height:18px; border-radius:50%; flex:none; margin-top:-3px;
+    border:2.5px solid var(--ink);
+    background:radial-gradient(circle, var(--surface) 0 3px, var(--ink) 3px 4.5px, var(--pink) 4.5px 100%)}
+  h3{font-family:var(--display); font-weight:normal; font-size:16px; letter-spacing:.6px; color:var(--blue);
+    margin:22px 0 12px}
+  .settings-tools{justify-content:flex-end; margin-bottom:12px}
+  .collapsible > h2, .subsection > h3{cursor:pointer; user-select:none}
+  .subsection > h3{display:flex; align-items:center; gap:8px}
+  .collapsible > h2::after, .subsection > h3::after{content:""; flex:none; margin-left:auto;
+    margin-right:6px; width:9px; height:9px; border-right:3px solid var(--text-dim);
+    border-bottom:3px solid var(--text-dim); transform:translateY(-3px) rotate(45deg);
+    transition:transform .15s}
+  .collapsible.collapsed > h2::after, .subsection.collapsed > h3::after{
+    transform:rotate(-45deg)}
+  .collapsible.collapsed > h2, .subsection.collapsed > h3{margin-bottom:0}
+  .collapsed > .collapse-body{display:none}
+  .collapsible > h2:focus-visible, .subsection > h3:focus-visible{outline:2px dashed var(--blue);
+    outline-offset:4px}
+  .muted{color:var(--text-dim); font-size:14px; line-height:1.6}
+  .ok{color:var(--green); font-weight:700} .err{color:var(--red); font-weight:700}
+  .row{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+  .row input[type=text]{flex:1; min-width:200px}
+
+  /* ------------------------------------------------------------------ hero */
+  .hero{position:relative; border:3px solid var(--ink); border-radius:24px; overflow:hidden;
+    height:clamp(290px, 47vh, 430px); box-shadow:0 7px 0 var(--shadow);
+    background:var(--cloud) no-repeat 12% 30% / 360px auto, var(--cloud) no-repeat 92% 70% / 420px auto,
+      linear-gradient(180deg, var(--sky-top), var(--sky-bottom))}
+  .hero img{width:100%; height:100%; object-fit:cover; object-position:50% 28%; display:block; transition:opacity .5s}
+  .hero.noart img{display:none}
+  .hero .placeholder{display:none; position:absolute; inset:0; align-items:center; justify-content:center;
+    font-family:var(--display); font-size:26px; color:#fff; letter-spacing:.6px; padding:0 40px 80px;
+    text-align:center; text-shadow:0 3px 0 var(--ink)}
+  .hero.noart .placeholder{display:flex}
+  .hero .scrim{position:absolute; inset:0; pointer-events:none;
+    background:linear-gradient(180deg, rgba(0,0,0,0) 48%, rgba(8,12,28,.85) 100%)}
+  .hero .inner{position:absolute; left:24px; right:24px; bottom:20px; display:flex;
+    align-items:flex-end; justify-content:space-between; gap:16px}
+  .statusline{color:#fff; font-weight:700; font-size:14px; text-shadow:0 2px 4px rgba(0,0,0,.7); max-width:60%}
+  .playbtn{font-family:var(--display); font-size:32px; letter-spacing:1px; padding:14px 48px 9px;
+    border:4px solid var(--ink); border-radius:20px; background:var(--yellow); color:var(--yellow-ink);
+    box-shadow:0 6px 0 var(--ink); cursor:pointer; transition:transform .08s, box-shadow .08s, background .12s}
+  .playbtn:hover:not(:disabled){background:var(--yellow-hover); transform:translateY(-2px); box-shadow:0 8px 0 var(--ink)}
+  .playbtn:active:not(:disabled){transform:translateY(4px); box-shadow:0 2px 0 var(--ink)}
+  .playbtn:disabled{background:#A7AFBF; color:#3A4152; cursor:not-allowed}
+  .stopbtn{font-family:var(--display); font-size:17px; letter-spacing:.6px; padding:11px 20px 7px;
+    border:3px solid var(--ink); border-radius:14px; background:var(--red); color:#fff;
+    box-shadow:0 4px 0 var(--ink); cursor:pointer}
+
+  .banner{display:flex; gap:12px; align-items:center; margin-top:18px; padding:12px 16px;
+    background:var(--blue-soft); color:var(--blue-ink); border:3px solid var(--ink); border-radius:var(--radius-sm);
+    font-size:14px; font-weight:600; box-shadow:0 4px 0 var(--shadow)}
+  .banner.kbm{background:var(--green-soft); color:var(--green-ink)}
+  .badges{display:flex; gap:10px; margin-top:16px; flex-wrap:wrap}
+  .badge{font-family:var(--display); font-size:13px; letter-spacing:.6px; padding:6px 13px 3px;
+    border:2.5px solid var(--ink); border-radius:999px; background:var(--surface); color:var(--text-dim);
+    box-shadow:0 3px 0 var(--ink)}
+  .badge.ready{background:var(--green-soft); color:var(--green-ink)}
+  .badge.experimental{background:var(--yellow-soft); color:var(--yellow-soft-ink)}
+  .badge.preview{background:var(--yellow-soft); color:var(--yellow-soft-ink)}
+  .badge .dot{display:none}
+
+  /* --------------------------------------------------------------- buttons */
+  .bigbtn{font-family:var(--display); font-size:15px; letter-spacing:.6px; padding:10px 18px 7px;
+    border:3px solid var(--ink); border-radius:var(--radius-sm); background:var(--surface-2); color:var(--text);
+    box-shadow:0 4px 0 var(--ink); cursor:pointer; white-space:nowrap; transition:transform .08s, background .12s}
+  .bigbtn:hover:not(:disabled){transform:translateY(-1px); background:var(--surface-3)}
+  .bigbtn:active:not(:disabled){transform:translateY(3px); box-shadow:0 1px 0 var(--ink)}
+  .bigbtn.gold{background:var(--yellow); color:var(--yellow-ink)}
+  .bigbtn.gold:hover:not(:disabled){background:var(--yellow-hover)}
+  .bigbtn.alt{background:var(--blue); color:#fff}
+  :root[data-theme="dark"] .bigbtn.alt{background:#2F6FD6}
+  .bigbtn:disabled{opacity:.55; cursor:not-allowed}
+  .smallbtn,.minibtn{font-family:var(--display); font-size:12.5px; letter-spacing:.5px; padding:6px 11px 3px; white-space:nowrap;
+    border:2.5px solid var(--ink); border-radius:10px; background:var(--surface-2); color:var(--text);
+    box-shadow:0 2px 0 var(--ink); cursor:pointer; vertical-align:middle}
+  .smallbtn:hover:not(:disabled),.minibtn:hover{background:var(--yellow); color:var(--yellow-ink)}
+  .smallbtn:active,.minibtn:active{transform:translateY(2px); box-shadow:none}
+  .smallbtn:disabled{opacity:.55; cursor:not-allowed}
+  .minibtn{margin-left:auto}
+
+  /* -------------------------------------------------------------- callouts */
+  .callout{display:flex; gap:14px; align-items:flex-start; padding:14px 16px; margin-bottom:18px;
+    border:3px solid var(--ink); border-radius:var(--radius-sm); font-size:14px; line-height:1.55;
+    box-shadow:0 4px 0 var(--shadow)}
+  .callout .tag{flex:none; font-family:var(--display); font-size:12px; letter-spacing:.6px;
+    padding:4px 9px 1px; border:2px solid var(--ink); border-radius:8px; background:var(--surface)}
+  .callout.info{background:var(--blue-soft); color:var(--blue-ink)}
+  .callout.warn{background:var(--yellow-soft); color:var(--yellow-soft-ink)}
+  .callout.danger{background:var(--red-soft); color:var(--red-ink)}
+  .callout b{font-weight:800}
+  .footer-legal{margin-top:24px; font-size:12px; color:var(--text-dim); line-height:1.6; text-align:center;
+    background:var(--surface); border:2.5px solid var(--ink); border-radius:var(--radius-sm); padding:12px 16px}
+
+  /* ---------------------------------------------------------------- fields */
+  .grid{display:grid; grid-template-columns:1fr 1fr; gap:16px 18px}
+  .field{font-size:13.5px; font-weight:600; color:var(--text-dim)}
+  .field > label{display:block; margin-bottom:7px; color:var(--text); font-weight:700}
+  .field input[type=text],.field input[type=number],.row input[type=text]{
+    width:100%; font-family:var(--body); font-weight:600; font-size:14px; padding:10px 12px; color:var(--text);
+    background:var(--surface-2); border:2.5px solid var(--ink); border-radius:10px}
+  input[type=text]:focus{outline:none; box-shadow:0 0 0 3px var(--yellow)}
+  .field .hint{font-weight:500; color:var(--text-faint); font-size:12.5px; margin-top:6px; line-height:1.5}
+  .field input[type=range]{width:100%; accent-color:var(--yellow)}
+
+  .customselect{position:relative}
+  .customselect > select{display:none}
+  .customselect-trigger{width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px;
+    font-family:var(--body); font-weight:700; font-size:14px; padding:10px 12px; color:var(--text); text-align:left;
+    background:var(--surface-2); border:2.5px solid var(--ink); border-radius:10px; cursor:pointer}
+  .customselect-trigger:focus{outline:none; box-shadow:0 0 0 3px var(--yellow)}
+  .customselect-trigger .arrow{font-size:11px; transition:transform .15s}
+  .customselect.open .customselect-trigger .arrow{transform:rotate(180deg)}
+  .customselect-panel{display:none; position:absolute; left:0; right:0; top:calc(100% + 6px); z-index:40;
+    background:var(--surface); border:2.5px solid var(--ink); border-radius:12px; box-shadow:0 5px 0 var(--ink);
+    max-height:270px; overflow-y:auto; padding:5px}
+  .customselect.open .customselect-panel{display:block}
+  .customselect-option{display:block;width:100%;min-height:44px;padding:9px 10px;border:0;border-radius:8px;background:transparent;text-align:left;font-family:var(--body);font-size:14px;font-weight:600;color:var(--text);
+    cursor:pointer;line-height:1.4}
+  .customselect-option:focus{outline:2px solid var(--yellow);outline-offset:-2px}
+  .customselect-option:hover{background:var(--surface-3)}
+  .customselect-option.sel{background:var(--yellow); color:var(--yellow-ink)}
+
+  .switch{display:flex; align-items:center; gap:11px; cursor:pointer; user-select:none; color:var(--text); font-weight:700}
+  .switch input{appearance:none; -webkit-appearance:none; flex:none; width:46px; height:26px; border-radius:999px;
+    border:2.5px solid var(--ink); background:var(--surface-3); position:relative; cursor:pointer;
+    transition:background .15s}
+  .switch input::before{content:""; position:absolute; top:2px; left:2px; width:17px; height:17px; border-radius:50%;
+    background:#fff; border:2px solid var(--ink); transition:left .15s}
+  .switch input:checked{background:var(--yellow)}
+  .switch input:checked::before{left:21px}
+  .switch input:focus-visible{box-shadow:0 0 0 3px var(--blue)}
+
+  .toast{position:fixed; right:24px; bottom:22px; z-index:60; font-family:var(--display); font-size:16px;
+    letter-spacing:.5px; color:var(--yellow-ink); background:var(--yellow); border:3px solid var(--ink);
+    border-radius:999px; padding:10px 18px 7px; box-shadow:0 4px 0 var(--ink);
+    transform:translateY(120px); transition:transform .25s}
+  .toast.show{transform:none}
+  .autosave{font-size:13px; color:var(--text-dim); font-weight:600; text-align:center; margin-top:-4px}
+
+  /* -------------------------------------------------------------- consoles */
+  .console{background:var(--console-bg); color:var(--console-text); font:12px/1.55 var(--mono);
+    border:2.5px solid var(--ink); border-radius:12px; padding:12px 14px; height:170px; overflow-y:auto;
+    white-space:pre-wrap; word-break:break-all}
+  .console:focus{outline:none; box-shadow:0 0 0 3px var(--yellow)}
+  .lockart{font-family:var(--display); font-size:14px; letter-spacing:1px; text-align:center;
+    padding:6px 0 2px; color:var(--text-faint)}
+
+  table{width:100%; border-collapse:collapse; font-size:13.5px}
+  td,th{border-bottom:1.5px solid var(--line); padding:9px 6px; text-align:left; color:var(--text-dim)}
+  th{font-family:var(--display); font-weight:normal; letter-spacing:.5px; font-size:13px; color:var(--text-faint)}
+  tr:last-child td{border-bottom:none}
+
+  /* ---------------------------------------------------------------- modals */
+  .modal{position:fixed; inset:0; background:rgba(5,10,25,.55); z-index:50;
+    display:flex; align-items:center; justify-content:center; backdrop-filter:blur(3px)}
+  .modal .box{background:var(--surface); border:3px solid var(--ink); border-radius:var(--radius);
+    width:640px; max-width:92vw; max-height:80vh; display:flex; flex-direction:column; box-shadow:0 8px 0 var(--ink)}
+  .modal .head{padding:14px 18px; border-bottom:2.5px solid var(--line); display:flex;
+    justify-content:space-between; align-items:center; font-family:var(--display); font-size:18px; letter-spacing:.5px}
+  .modal .head b{font-weight:normal}
+  .modal .path{font-family:var(--mono); font-size:12px; color:var(--text-faint); padding:8px 18px;
+    border-bottom:1.5px solid var(--line); word-break:break-all}
+  .modal .list{overflow-y:auto; flex:1; padding:6px}
+  .modal .entry{padding:10px 12px; border-radius:10px; font-weight:600; font-size:14px; cursor:pointer;
+    display:flex; justify-content:space-between; color:var(--text)}
+  .modal .entry:hover{background:var(--surface-3)}
+  .patchrow{display:flex; justify-content:space-between; align-items:center; gap:14px;
+    padding:14px 0; border-bottom:1.5px solid var(--line)}
+  .patchrow:last-child{border-bottom:none}
+  .patchrow b{font-size:15px; color:var(--text)}
+  .patchrow .desc{font-size:13px; color:var(--text-dim); font-weight:500; margin-top:4px; line-height:1.5}
+
+  /* -------------------------------------------------- keyboard & mouse table */
+  .ctrltable{margin-top:16px}
+  .ctrltable td{vertical-align:middle; padding:7px 6px}
+  .ctrltable td.act{color:var(--text); font-weight:700; width:42%}
+  .ctrltable td.act .pad{font-family:var(--display); font-weight:normal; font-size:12px; letter-spacing:.4px;
+    margin-left:8px; padding:3px 8px 1px; border:2px solid var(--ink); border-radius:999px;
+    background:var(--surface-2); color:var(--text-dim)}
+  .keychip{display:inline-block; font-family:var(--mono); font-size:12px; font-weight:800; padding:3px 9px;
+    margin:2px 6px 2px 0; border-radius:8px; background:var(--surface); color:var(--text);
+    border:2px solid var(--ink); box-shadow:0 2px 0 var(--ink)}
+  .keychip.none{color:var(--text-faint); border-style:dashed; box-shadow:none}
+  .keychip.dupe{background:var(--red-soft); color:var(--red-ink)}
+  .ctrlhint{font-size:12.5px; font-weight:500; color:var(--text-faint); line-height:1.5}
+  .ctrltable td.rowbtns{white-space:nowrap; text-align:right; width:1%}
+  .ctrltable td.rowbtns .smallbtn{margin-left:4px}
+  .capturebox{padding:40px 20px; text-align:center; font-size:16px; font-weight:700; color:var(--text);
+    outline:none; cursor:crosshair; user-select:none}
+  .capturebox .sub{font-size:13px; color:var(--text-dim); font-weight:500; margin-top:10px}
+
+  @media (max-width:760px){ .grid{grid-template-columns:1fr} h1{font-size:28px} }
+
+  [data-android-only]{display:none}
+  html[data-platform="android"] [data-desktop-only]{display:none!important}
+  html[data-platform="android"] [data-android-only]{display:block}
+  html[data-platform="android"] body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+  html[data-platform="android"] body::before{will-change:auto;
+    background-size:46vmin auto, 54vmin auto, 40vmin auto, 58vmin auto, 220px 220px, 100% 100%;
+    background-position:-10vmin 9vh, calc(100% + 12vmin) 2vh, calc(100% + 8vmin) 56vh, -14vmin 90vh, 0 0, 0 0}
+  html[data-platform="android"] .hero{background-size:44vmin auto, 52vmin auto, 100% 100%}
+  html[data-platform="android"] button,html[data-platform="android"] .customselect-trigger{min-height:48px;touch-action:manipulation}
+  html[data-platform="android"] .collapsible > h2,html[data-platform="android"] .subsection > h3{min-height:48px;touch-action:manipulation}
+  html[data-platform="android"] .themebtn{width:48px;height:48px;flex:none}
+  html[data-platform="android"] input[type="range"]{height:40px}
+  html[data-platform="android"] .customselect-panel{max-height:45vh;overflow:auto;overscroll-behavior:contain}
+  html[data-platform="android"] .customselect-option{padding-top:14px;padding-bottom:14px}
+  html[data-platform="android"] .console{max-height:220px;overflow-wrap:anywhere}
+  .installprogress{margin-top:14px;padding-bottom:6px}
+  .installprogress .row{justify-content:space-between;gap:6px}
+  .installprogress progress{display:block;width:100%;height:18px;margin:8px 0 12px;
+    border:2px solid var(--ink);border-radius:999px;background:var(--surface-3);accent-color:var(--yellow)}
+  .installprogress progress::-webkit-progress-bar{background:var(--surface-3);border-radius:999px}
+  .installprogress progress::-webkit-progress-value{background:var(--yellow);border-radius:999px}
+  .installprogress progress::-moz-progress-bar{background:var(--yellow);border-radius:999px}
+  @media(max-width:600px){
+    html[data-platform="android"] .wrap{padding:16px 14px 40px;min-width:0}
+    html[data-platform="android"] header{display:grid;grid-template-columns:58px minmax(0,1fr) 48px;gap:8px 12px}
+    html[data-platform="android"] .donut{grid-column:1;grid-row:1 / span 2}
+    html[data-platform="android"] .titles{min-width:0;grid-column:2;grid-row:1}
+    html[data-platform="android"] h1{font-size:clamp(24px,7vw,32px);line-height:1.15}
+    html[data-platform="android"] .subtitle{font-size:11px;letter-spacing:1px;padding:4px 10px 2px}
+    html[data-platform="android"] .headerspacer{display:none}
+    html[data-platform="android"] .verchip{grid-column:2;grid-row:2;justify-self:start;font-size:11px;white-space:nowrap}
+    html[data-platform="android"] .themebtn{grid-column:3;grid-row:1;width:48px;height:48px;align-self:start}
+    html[data-platform="android"] .grid{grid-template-columns:1fr}
+    html[data-platform="android"] .row{flex-wrap:wrap;min-width:0}
+    html[data-platform="android"] .row>*{min-width:0;max-width:100%}
+    html[data-platform="android"] .field{min-width:0}
+    html[data-platform="android"] .card{padding:16px}
+    html[data-platform="android"] nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px;
+      overflow:visible;margin:18px 0 20px;padding:2px 0 6px}
+    html[data-platform="android"] nav button{min-width:0;font-size:14px;padding:9px 6px 6px;line-height:1.25}
+    html[data-platform="android"] .hero{height:clamp(330px,46svh,410px)}
+    html[data-platform="android"] .hero .placeholder{font-size:25px;padding:24px 22px 170px}
+    html[data-platform="android"] .hero .inner{left:18px;right:18px;bottom:22px;flex-direction:column;align-items:stretch;gap:12px}
+    html[data-platform="android"] .hero .inner>div:last-child{width:100%}
+    html[data-platform="android"] .statusline{max-width:none;font-size:13px;line-height:1.5}
+    html[data-platform="android"] .playbtn{width:100%;padding:12px 24px 9px;font-size:30px}
+    html[data-platform="android"] h2{flex-wrap:wrap;font-size:19px;line-height:1.3}
+    html[data-platform="android"] .bigbtn{max-width:100%;white-space:normal;line-height:1.35}
+    html[data-platform="android"] .badge{max-width:100%;white-space:normal}
+    html[data-platform="android"] .patchrow{flex-direction:column;align-items:stretch}
+    html[data-platform="android"] .patchrow>div{min-width:0!important;max-width:100%}
+    html[data-platform="android"] .patchrow .customselect{max-width:100%}
+    html[data-platform="android"] .callout{padding:14px;flex-direction:column;gap:10px;align-items:flex-start}
+    html[data-platform="android"] .console{font-size:12px;line-height:1.55;overflow-wrap:break-word;word-break:normal}
+  }
+  .creator-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:14px;margin:16px 0}
+  .creator-grid input{width:100%;min-width:0;box-sizing:border-box}
+  #projectsource{display:block;width:100%;box-sizing:border-box;min-height:300px;resize:vertical;margin:14px 0;padding:12px;border:2px solid var(--ink);border-radius:10px;background:var(--surface-2);color:var(--text);font:14px/1.55 monospace;tab-size:4}
+  #projectcreate summary{cursor:pointer;font-weight:700}
+  #projecteditor .row{margin-top:12px}
+  #projectclose{scroll-margin-bottom:16px}
+  #missionproperties .field{min-width:0}
+  #missionparents label{display:flex;align-items:flex-start;gap:8px;max-width:100%;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="donut" id="donut" title="Mmm… rosquilla"></div>
+    <div class="titles">
+      <h1>The Simpsons Game</h1>
+      <span class="subtitle">Recompilado</span>
+    </div>
+    <div class="headerspacer"></div>
+    <div class="verchip" id="verchip">v…</div>
+    <button class="themebtn" id="themebtn" title="Cambiar entre tema claro y oscuro">
+      <svg class="moon" viewBox="0 0 24 24" fill="currentColor"><path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a.6.6 0 0 0-.8-.7A9.7 9.7 0 1 0 21.2 15.4a.6.6 0 0 0-.7-.8z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+    </button>
+  </header>
+
+  <nav>
+    <button data-tab="play" class="active">Jugar</button>
+    <button data-tab="install">Instalar</button>
+    <button data-tab="settings">Ajustes</button>
+    <button data-tab="patches">Parches</button>
+    <button data-tab="mods">Mods</button>
+    <button data-tab="support">Soporte</button>
+    <button data-tab="about">Acerca de</button>
+  </nav>
+
+  <!-- ============================= PLAY ============================= -->
+  <section id="tab-play">
+    <div class="hero noart" id="hero">
+      <img id="heroimg" alt="" src="">
+      <div class="placeholder" id="heroplaceholder">Instala tu juego y Springfield aparecerá aquí</div>
+      <div class="scrim"></div>
+      <div class="inner">
+        <div class="statusline" id="playstatus">verificando…</div>
+        <div style="display:flex; gap:12px; align-items:center">
+          <button class="stopbtn hidden" id="stopbtn">Detener</button>
+          <button class="playbtn" id="playbtn" disabled>Jugar</button>
+        </div>
+      </div>
+    </div>
+    <div class="banner" id="inputbanner">
+      <span id="inputbannertext">Configurado para un <u>control</u> — para jugar con teclado y mouse, actívalo en Ajustes → Teclado y mouse.</span>
+    </div>
+    <div class="badges" id="platformbadges"></div>
+    <div class="row" style="margin-top:18px">
+      <button class="bigbtn" id="steambtn">Agregar a Steam (Modo juego)</button>
+      <span class="muted" id="steammsg"></span>
+    </div>
+    <div class="card" style="margin-top:20px">
+      <h2>Salida de la consola del juego
+        <button class="minibtn" id="copylogbtn" title="Copiar la salida de la consola al portapapeles">Copiar</button>
+      </h2>
+      <div class="console" id="gamelog" tabindex="0">–</div>
+    </div>
+  </section>
+
+  <!-- ============================ INSTALL =========================== -->
+  <section id="tab-install" class="hidden">
+    <div class="callout info">
+      <span class="tag">Nota</span>
+      <div>Este proyecto <b>no incluye archivos de juego con derechos de autor</b>. Proporciona una ISO de
+      <b>The Simpsons Game (Xbox 360)</b> que <b>te pertenezca personalmente</b> — el launcher lee
+      la imagen de tu disco de forma local y la instala junto al motor recompilado. No se sube nada
+      a ningún lado.</div>
+    </div>
+    <div class="card">
+      <h2>Instalar desde tu disco del juego</h2>
+      <div class="row">
+        <input type="text" id="isopath" placeholder="/ruta/a/Simpsons_Game.iso">
+        <button class="bigbtn alt" id="browsebtn">Explorar…</button>
+        <button class="bigbtn gold" id="installbtn">Extraer e instalar</button>
+        <button class="bigbtn" id="importfolderbtn" data-android-only>Importar carpeta extraída</button>
+      </div>
+      <p class="muted" id="installstate" style="margin-top:10px"></p>
+      <div class="installprogress hidden" id="installprogress" role="status" aria-live="polite">
+        <div class="row"><b id="installpercent"></b><span class="muted" id="installcounts"></span></div>
+        <progress id="installbar" max="100" aria-label="Progreso de instalación"></progress>
+        <p class="muted" id="installdetail"></p>
+        <p class="muted" data-android-only>Puedes salir de la aplicación mientras se instala tu juego. Permite las notificaciones para ver el progreso en segundo plano.</p>
+        <button class="smallbtn hidden" id="cancelinstall" style="margin-top:10px">Cancelar importación</button>
+      </div>
+      <div class="console" id="installlog" style="margin-top:10px">–</div>
+    </div>
+    <div class="card">
+      <h2>Datos guardados</h2>
+      <div class="row">
+        <button class="bigbtn" id="backupbtn">Respaldar partidas</button>
+        <span class="muted" id="backupmsg"></span>
+      </div>
+      <table id="backuptable" style="margin-top:12px"></table>
+    </div>
+    <div class="card">
+      <h2>Imágenes del launcher</h2>
+      <div class="row">
+        <p class="muted" style="flex:1">Las imágenes en la pestaña Jugar son cuadros de las cinemáticas
+          de tu copia instalada, generadas en esta computadora.</p>
+        <button class="smallbtn" id="regenart">Regenerar</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================== SETTINGS =========================== -->
+  <section id="tab-settings" class="hidden">
+    <div class="row settings-tools">
+      <button class="smallbtn" id="settingsexpand">Expandir todo</button>
+      <button class="smallbtn" id="settingscollapse">Contraer todo</button>
+    </div>
+    <div class="card">
+      <h2>Pantalla</h2>
+      <div class="grid">
+        <div class="field">
+          <label>Modo de pantalla</label>
+          <select id="s-fullscreen">
+            <option value="false">Ventana</option>
+            <option value="true">Pantalla completa</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Modo de video del juego (experimental)</label>
+          <select id="s-resolution">
+            <option value="">Automático (recomendado)</option>
+            <option value="720p">720p</option>
+            <option value="1080p">1080p</option>
+            <option value="1440p">1440p</option>
+            <option value="4k">4K</option>
+          </select>
+          <div class="hint">Le indica al juego en qué tamaño de TV está y define el tamaño inicial de la
+            ventana. No hace que la imagen sea más nítida — eso lo hace la Resolución de renderizado abajo.
+            Puede cerrar inesperadamente algunas escenas. Requiere reinicio.</div>
+        </div>
+        <div class="field">
+          <label>Motor gráfico</label>
+          <select id="s-gpu">
+            <option value="">Automático (Vulkan, respaldo D3D12)</option>
+            <option value="vulkan">Vulkan</option>
+            <option value="d3d12">Direct3D 12 (solo Windows)</option>
+            <option value="d3d11">Direct3D 11 (experimental, solo Windows)</option>
+          </select>
+          <div class="hint">Vulkan reproduce los videos de introducción y coincide con los colores de consola. Elige Direct3D 12 solo si Vulkan falla en tu GPU. Direct3D 11 es una opción experimental para GPUs más antiguas y es más lento en escalas de renderizado altas. Requiere reinicio.</div>
+        </div>
+        <div class="field">
+          <label>Renderizador</label>
+          <select id="s-render_target_path_vulkan">
+            <option value="native">Nativo (objetivos de renderizado de GPU)</option>
+            <option value="fsi">Heredado (emulación EDRAM de Xbox)</option>
+          </select>
+          <div class="hint">Nativo dibuja usando los objetivos de renderizado propios de tu GPU. Heredado emula la memoria de video de Xbox 360 en shaders, útil como respaldo si algo se ve mal en Nativo. Solo Vulkan. Requiere reinicio.</div>
+        </div>
+        <div class="field">
+          <label>Dispositivo Vulkan (multi-GPU / laptop)</label>
+          <select id="s-vulkan_device">
+            <option value="">Automático (recomendado)</option>
+            <option value="0">Dispositivo 0</option>
+            <option value="1">Dispositivo 1</option>
+          </select>
+          <div class="hint">La GPU que se usará con Vulkan. Déjalo en Automático si no estás seguro.</div>
+        </div>
+        <div class="field" style="display:flex; flex-direction:column; gap:14px; justify-content:center">
+          <label class="switch"><input type="checkbox" id="s-vsync"> VSync</label>
+          <label class="switch"><input type="checkbox" id="s-present_letterbox"> Franjas negras en relaciones de aspecto no nativas</label>
+          <label class="switch"><input type="checkbox" id="s-native_gpu_calls"> Llamadas nativas de API de GPU (renderizador más rápido)</label>
+        </div>
+      </div>
+      <h3>Calidad</h3>
+      <div class="grid">
+        <div class="field">
+          <label>Resolución de renderizado</label>
+          <select id="s-resolution_scale">
+            <option value="1">1× — 720p (recomendado en Steam Deck)</option>
+            <option value="2">2× — 1440p, más nítido</option>
+            <option value="3">3× — 4K, máxima nitidez (exigente)</option>
+          </select>
+          <div class="hint">Cuántos píxeles dibuja el juego. 3× es una imagen 4K real; valores más altos
+            se ven más nítidos y mantienen visibles detalles finos como cables, pero consumen más GPU. Requiere reinicio.</div>
+        </div>
+        <div class="field">
+          <label>Resolución de sombras</label>
+          <select id="s-native_rt_original_resolution_targets">
+            <option value="">Igualar resolución de renderizado (más nítido)</option>
+            <option value="832:13">Original (más rápido en 2× y 3×)</option>
+          </select>
+          <div class="hint">En 2× o 3×, las sombras en resolución original se ven casi igual y ahorran
+            alrededor de 0.7 ms por cuadro en Steam Deck. Sin efecto en 1×. Requiere reinicio.</div>
+        </div>
+        <div class="field">
+          <label>Filtro de escalado</label>
+          <select id="s-present_effect">
+            <option value="bilinear">Bilineal (predeterminado, sin nitidez extra)</option>
+            <option value="fsr">AMD FSR 1 — escalado más nítido</option>
+            <option value="cas">AMD CAS — solo nitidez</option>
+          </select>
+          <div class="hint">Cómo se escala la imagen a tu pantalla. Bilineal no agrega nitidez.
+            FSR 1 ofrece la imagen más nítida en monitores 1080p y superiores. Requiere reinicio.</div>
+        </div>
+        <div class="field" id="fsrsharpfield">
+          <label>Nitidez de FSR</label>
+          <select id="s-present_fsr_sharpness_reduction">
+            <option value="0">Fuerte</option>
+            <option value="0.2">Normal</option>
+            <option value="0.5">Suave</option>
+            <option value="1">Muy suave</option>
+          </select>
+          <div class="hint">Solo se usa con FSR 1. Requiere reinicio.</div>
+        </div>
+        <div class="field">
+          <label>Suavizado de bordes (Anti-aliasing)</label>
+          <select id="s-swap_post_effect">
+            <option value="none">Desactivado</option>
+            <option value="fxaa">FXAA (recomendado en Steam Deck)</option>
+            <option value="fxaa_extreme">FXAA Extremo (más suave, puede emborronar el HUD)</option>
+          </select>
+          <div class="hint">FXAA se ejecuta a la resolución de renderizado. Con una escala de 2× o
+            más, la imagen ya tiene supersampling, así que aporta poco y en Steam Deck cuesta
+            aproximadamente 1 ms por cuadro en 2×. Requiere reinicio.</div>
+        </div>
+        <div class="field">
+          <label>Ojos de los personajes</label>
+          <select id="s-eye_shading">
+            <option value="clean">Limpios (como los dibujaron los artistas)</option>
+            <option value="original">Original (sombra moteada)</option>
+          </select>
+          <div class="hint">El juego original esparce puntos oscuros sobre el blanco de los ojos. Requiere reinicio.</div>
+        </div>
+        <div class="field">
+          <label>Filtrado de texturas (anisotrópico)</label>
+          <select id="s-anisotropic_override">
+            <option value="0">Desactivado</option>
+            <option value="2">2×</option>
+            <option value="3">4× (predeterminado)</option>
+            <option value="4">8×</option>
+            <option value="5">16×</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Teselación de personajes</label>
+          <select id="s-character_tessellation">
+            <option value="off">Desactivada (geometría original)</option>
+            <option value="low">Baja</option>
+            <option value="medium">Media</option>
+            <option value="high">Alta</option>
+          </select>
+          <div class="hint">Experimental. Suaviza las mallas de personajes compatibles en Vulkan. Niveles
+            más altos requieren más potencia de GPU. Requiere reinicio.</div>
+        </div>
+      </div>
+      <h3>Contornos de tinta</h3>
+      <div class="grid">
+        <div class="field">
+          <label>Contornos</label>
+          <select id="s-ink_outlines">
+            <option value="original">Marcados (original)</option>
+            <option value="soft">Suaves (con suavizado)</option>
+            <option value="off">Desactivados</option>
+          </select>
+          <div class="hint">Las líneas negras de cel-shading del juego. Requiere reinicio.</div>
+        </div>
+        <div class="field" id="inkstrengthfield">
+          <label>Intensidad de línea suave: <span id="inkstrengthlabel">0.60</span></label>
+          <input type="range" id="s-ink_outline_strength" min="0.1" max="1" step="0.05" value="0.6">
+          <div class="hint">0.1 apenas visible, 1.0 cerca de la oscuridad original.</div>
+        </div>
+        <div class="field" id="inkcolorfield">
+          <label>Color de línea <span id="inkswatch" style="display:inline-block; width:14px; height:14px;
+            border:2px solid var(--ink); border-radius:4px; vertical-align:middle; margin-left:6px"></span></label>
+          <select id="s-ink_color_preset">
+            <option value="000000">Negro (original)</option>
+            <option value="3C3C3C">Gris oscuro</option>
+            <option value="46281A">Café oscuro</option>
+            <option value="0F1E50">Azul oscuro</option>
+            <option value="5A0F0F">Rojo oscuro</option>
+            <option value="custom">Personalizado…</option>
+          </select>
+          <input type="text" id="s-ink_outline_color" maxlength="7" placeholder="RRGGBB, ej. FF8000"
+            style="margin-top:8px">
+          <div class="hint" id="inkcolorhint">Cualquier color en formato hexadecimal RRGGBB. Requiere reinicio.</div>
+        </div>
+      </div>
+      <h3>Color</h3>
+      <div class="grid">
+        <div class="field">
+          <label>Estilo visual</label>
+          <select id="s-color_preset">
+            <option value="original">Original</option>
+            <option value="vivid">Vívido</option>
+            <option value="punchy">Intenso</option>
+            <option value="soft">Suave</option>
+            <option value="custom">Personalizado…</option>
+          </select>
+          <div class="hint">Ajusta la imagen final: Vívido realza los colores apagados, Intenso añade
+            más contraste y Suave es más sutil que el original. Solo Vulkan. Requiere reinicio.</div>
+        </div>
+        <div class="field colorfield">
+          <label>Intensidad (Vibrance): <span id="color_vibrance_label">0.00</span></label>
+          <input type="range" id="s-color_vibrance" min="-0.5" max="1" step="0.05" value="0">
+          <div class="hint">Satura más los colores apagados que los intensos.</div>
+        </div>
+        <div class="field colorfield">
+          <label>Saturación: <span id="color_saturation_label">1.00</span></label>
+          <input type="range" id="s-color_saturation" min="0" max="2" step="0.05" value="1">
+        </div>
+        <div class="field colorfield">
+          <label>Contraste: <span id="color_contrast_label">1.00</span></label>
+          <input type="range" id="s-color_contrast" min="0.8" max="1.2" step="0.01" value="1">
+        </div>
+        <div class="field colorfield">
+          <label>Brillo: <span id="color_brightness_label">0.00</span></label>
+          <input type="range" id="s-color_brightness" min="-0.1" max="0.1" step="0.01" value="0">
+        </div>
+      </div>
+      <h3>Cuadros por segundo (FPS)</h3>
+      <div class="grid">
+        <div class="field">
+          <label>Tasa de cuadros en niveles</label>
+          <select id="s-frame_rate">
+            <option value="30">30 FPS — comportamiento original de consola</option>
+            <option value="60">60 FPS (predeterminado)</option>
+            <option value="90">90 FPS</option>
+            <option value="120">120 FPS</option>
+            <option value="144">144 FPS</option>
+            <option value="165">165 FPS</option>
+            <option value="240">240 FPS</option>
+            <option value="0">Ilimitado</option>
+          </select>
+          <div class="hint">El juego salió a 30 FPS. Arriba de 60, los cuadros se sincronizan con precisión
+            mientras la física sigue avanzando 60 veces por segundo, igual que en 60. Elige la tasa de
+            refresco de tu pantalla: los cuadros extra no se muestran, y en Ilimitado se descartan de forma
+            desigual. Si ocurren muertes aleatorias en una parte con script como "Lisa the Tree Hugger",
+            cambia a 30 para esa sección. Requiere reinicio.</div>
+        </div>
+        <div class="field">
+          <label>Tasa de cuadros en menús</label>
+          <select id="s-menu_frame_rate">
+            <option value="30">30 FPS — como fue creado (predeterminado)</option>
+            <option value="0">Igual que en niveles</option>
+          </select>
+          <div class="hint">Los menús, pantallas de carga y el menú de pausa se hicieron para 30 FPS y
+            se animan a 30 de cualquier forma. Con "Igual que en niveles" se dibujan a la tasa de los
+            niveles mientras su lógica mantiene su ritmo de 30 FPS, para que nada corra más rápido. Requiere reinicio.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Teclado y mouse</h2>
+      <div class="grid">
+        <div class="field">
+          <label class="switch"><input type="checkbox" id="s-mnk_mode"> Jugar con teclado y mouse</label>
+          <div class="hint">El juego captura el mouse mientras su ventana está activa (Alt+Tab lo libera),
+            y un control sigue funcionando en paralelo. En el juego, F1 muestra estos controles.</div>
+        </div>
+        <div class="field">
+          <label>Sensibilidad del mouse: <span id="senslabel">1.0</span></label>
+          <input type="range" id="s-mnk_sensitivity" min="0.2" max="3" step="0.1" value="1">
+          <label class="switch" style="margin-top:12px"><input type="checkbox" id="s-mnk_invert_y">
+            Invertir vista vertical del mouse (arriba / abajo)</label>
+        </div>
+      </div>
+      <table class="ctrltable" id="ctrltable"></table>
+      <div style="margin-top:14px; display:flex; align-items:center; gap:12px">
+        <button class="smallbtn" id="ctrlresetall">Restablecer todos los controles</button>
+        <span class="ctrlhint">Cambiar: presiona una tecla, haz clic en un botón del mouse o gira la rueda. + agrega
+          otra tecla para la misma acción. El mouse siempre mueve la cámara; las teclas de cámara son adicionales.</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Atajos de teclado dentro del juego</h2>
+      <p class="muted">Las teclas que abren menús y superposiciones, una tecla por acción. Funcionan
+        tanto si juegas con control como con teclado y mouse.</p>
+      <table class="ctrltable" id="overlaytable"></table>
+    </div>
+
+    <div class="card">
+      <h2>Juego</h2>
+      <div class="grid">
+        <div class="field">
+          <label>Idioma</label>
+          <select id="s-user_language">
+            <option value="1">Inglés</option>
+            <option value="2">日本語 (Japonés)</option>
+            <option value="3">Deutsch (Alemán)</option>
+            <option value="4">Français (Francés)</option>
+            <option value="5">Español</option>
+            <option value="6">Italiano</option>
+          </select>
+          <div class="hint">Solo los idiomas presentes en tu disco tendrán archivos traducidos.</div>
+        </div>
+        <div class="field">
+          <label class="switch"><input type="checkbox" id="s-subtitles"> Mostrar siempre los subtítulos</label>
+          <div class="hint">Muestra subtítulos desde la primera cinemática de una partida nueva, antes de
+            poder llegar a la opción dentro del juego. Mientras está activo, la opción del juego no tiene efecto.</div>
+        </div>
+        <div class="field">
+          <label class="switch"><input type="checkbox" id="s-freeroam_coop"> Dos jugadores en Springfield</label>
+          <div class="hint">          Únete con el botón Inicio en el control del segundo jugador para explorar Springfield
+            en pantalla dividida. Asigna controles o teclado y mouse en Opciones → Jugadores.
+            Requiere reiniciar el juego.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Audio</h2>
+      <div class="grid">
+        <div class="field">
+          <label class="switch"><input type="checkbox" id="s-audio_mute"> Silenciar todo el audio</label>
+        </div>
+        <div class="field">
+          <label>Búfer de audio</label>
+          <select id="s-audio_maxqframes">
+            <option value="16">Pequeño — menor latencia</option>
+            <option value="32">Normal (recomendado)</option>
+            <option value="64">Grande — más resistente a tirones</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Diálogos</label>
+          <select id="s-audio_dialogue_level">
+            <option value="1">Como en Xbox 360</option>
+            <option value="1.4">Voces más claras</option>
+            <option value="2">Voces más fuertes</option>
+          </select>
+          <div class="hint">Qué tan fuerte suenan las voces en bocinas estéreo y audífonos frente a la
+            música y efectos. Los sistemas envolventes usan la mezcla original del juego. Requiere reinicio.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Launcher</h2>
+      <div class="grid">
+        <div class="field">
+          <label>Tema</label>
+          <select id="s-ui_theme">
+            <option value="system">Igual que mi sistema</option>
+            <option value="light">Claro — Springfield de día</option>
+            <option value="dark">Oscuro — Springfield de noche</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Idioma del launcher</label>
+          <select id="s-ui_language">
+            <option value="en">Inglés</option>
+            <option value="es">Español</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" data-android-only>
+      <h2>Controles</h2>
+      <div class="field"><label for="s-touch_scheme">Jugar con</label>
+        <select id="s-touch_scheme">
+          <option value="simple">Táctil simple (recomendado)</option>
+          <option value="gamepad">Control táctil</option>
+          <option value="off">Solo control físico (sin controles táctiles)</option>
+        </select></div>
+      <p class="hint" id="touchschemehint"></p>
+      <div class="row" style="margin:12px 0"><button class="bigbtn gold" id="edittouchlayout">Editar distribución de controles</button></div>
+      <p class="hint">Arrastra, cambia el tamaño, ajusta la transparencia u oculta controles individuales en el editor horizontal, o cambia de esquema ahí. El botón de engranaje en el juego también lo abre. Los cambios se aplican al volver al juego.</p>
+      <div class="grid">
+        <div class="field"><label for="s-touch_size">Tamaño de controles</label><input id="s-touch_size" type="range" min="0.8" max="1.3" step="0.05" value="1"></div>
+        <div class="field"><label for="s-touch_opacity">Opacidad de controles</label><input id="s-touch_opacity" type="range" min="0.2" max="0.85" step="0.05" value="0.5"></div>
+        <div class="field"><label class="switch"><input id="s-floating_stick" type="checkbox" checked> Palanca de movimiento flotante (control táctil)</label></div>
+        <div class="field"><label class="switch"><input id="s-touch_haptics" type="checkbox" checked> Vibración en botones</label></div>
+        <div class="field"><label class="switch"><input id="s-hide_with_controller" type="checkbox" checked> Ocultar controles táctiles al conectar un control</label></div>
+        <div class="field"><label for="s-touch_deadzone">Zona muerta de la palanca</label><input id="s-touch_deadzone" type="range" min="0" max="0.35" step="0.01" value="0.12"></div>
+        <div class="field"><label for="s-touch_camera_sensitivity">Sensibilidad de cámara</label><input id="s-touch_camera_sensitivity" type="range" min="0.5" max="2" step="0.05" value="1"></div>
+        <div class="field"><label class="switch"><input id="s-touch_camera_invert_y" type="checkbox"> Invertir eje Y de cámara</label></div>
+        <div class="field"><label class="switch"><input id="s-touch_show_editor" type="checkbox" checked> Mostrar botón de controles (engranaje) en el juego</label></div>
+      </div>
+      <p class="hint">Los controles respetan los recortes de pantalla y bordes de gestos. Los cambios se aplican la próxima vez que inicies el juego.</p>
+    </div>
+    <p class="autosave">Los cambios se guardan al instante. Los que dicen "Requiere reinicio" se aplican
+      la próxima vez que inicies el juego.</p>
+  </section>
+
+  <div class="modal hidden" id="capturemodal">
+    <div class="box" style="width:480px">
+      <div class="head"><span>Elige una tecla</span><button class="smallbtn" id="capturecancel">Cancelar</button></div>
+      <div class="capturebox" id="capturebox" tabindex="0"><span id="capturelead">Presiona una tecla, haz clic en un botón del mouse aquí o gira la rueda</span>
+        <div class="sub">para <b id="captureaction"></b></div></div>
+    </div>
+  </div>
+
+  <!-- ============================ PATCHES =========================== -->
+  <section id="tab-patches" class="hidden">
+    <div class="card">
+      <h2>Parches del juego</h2>
+      <p class="muted">Ajustes de un clic aplicados a tu copia instalada. Todo es reversible.</p>
+      <div id="patchlist"></div>
+    </div>
+    <div class="card">
+      <h2>Inicio rápido de nivel (dev)</h2>
+      <p class="muted">Entra directo a cualquier episodio o mapa central para probar, omitiendo los logos iniciales, pantalla de título, menú principal y cinemática de apertura.</p>
+      <div class="row" style="gap:12px; align-items:center; flex-wrap:wrap">
+        <div style="min-width:280px; flex:1">
+          <select id="quicklaunchselect">
+            <option value="SPR_HUB">Springfield Hub (spr_hub)</option>
+            <option value="LAND_OF_CHOCOLATE">1. The Land of Chocolate (loc)</option>
+            <option value="BARTMAN_BEGINS">2. Bartman Begins (brt)</option>
+            <option value="EIGHTY_BITES">3. Around the World in 80 Bites (eighty_bites)</option>
+            <option value="TREEHUGGER">4. Lisa the Tree Hugger (tree_hugger)</option>
+            <option value="MOB_RULES">5. Mob Rules (mob_rules)</option>
+            <option value="CHEATER">6. Enter the Cheatrix (cheater)</option>
+            <option value="DOLPHINS">7. The Day of the Dolphins (dayofthedolphins)</option>
+            <option value="COLOSSAL_DONUT">8. Shadow of the Colossal Donut (colossaldonut)</option>
+            <option value="SPRINGFIELD_STOOD_STILL">9. Invasion of the Yokel-Snatchers (dayspringfieldstoodstill)</option>
+            <option value="BARGAIN_BIN">10. Bargain Bin (bargainbin)</option>
+            <option value="GAME_HUB">Game Engine Hub (gamehub)</option>
+            <option value="NEVERQUEST">11. NeverQuest (neverquest)</option>
+            <option value="GRAND_THEFT_SCRATCHY">12. Grand Theft Scratchy (grand_theft_scratchy)</option>
+            <option value="MEDAL_OF_HOMER:MODE_STANDARD:1">13. Medal of Homer — Parte 1</option>
+            <option value="MEDAL_OF_HOMER:MODE_STANDARD:2">13. Medal of Homer — Parte 2</option>
+            <option value="MEDAL_OF_HOMER:MODE_STANDARD:3">13. Medal of Homer — Parte 3</option>
+            <option value="BIG_SUPER">14. Big Super Happy Fun Fun Game (bigsuperhappy)</option>
+            <option value="RHYMES_WITH_COMPLAINING">15. Five Characters in Search of an Author (rhymes)</option>
+            <option value="MEET_THY_PLAYER">16. Game Over / Meet Thy Player (meetthyplayer)</option>
+          </select>
+        </div>
+        <button class="bigbtn gold" id="quicklaunchbtn">Iniciar nivel rápido</button>
+      </div>
+      <p class="muted" id="quicklaunchmsg" style="margin-top:8px"></p>
+    </div>
+  </section>
+
+  <!-- ============================= MODS ============================= -->
+  <section id="tab-mods" class="hidden">
+    <div class="card">
+      <h2>Mods</h2>
+      <p class="muted">Instala un paquete de mod, actívalo y luego inicia el juego. Cierra el juego antes
+        de cambiar mods. Las páginas de ajustes aparecen en Opciones → Extras → Mods.</p>
+      <button class="bigbtn gold" id="modinstallbtn">Instalar mod desde ZIP</button>
+      <div class="field" style="margin-top:14px">
+        <label for="s-mods_language">Idioma del texto de mods</label>
+        <input id="s-mods_language" type="text" maxlength="35" placeholder="Seguir idioma del juego" autocomplete="off" spellcheck="false">
+        <p class="muted">Código de idioma para menús y diálogos de mods, como es o es-419. Déjalo en blanco para seguir el idioma del juego. Los cambios se aplican en el próximo inicio. Los paquetes que reemplazan texto del juego usan el idioma base indicado por su creador.</p>
+      </div>
+      <p class="muted" id="modstatus" aria-live="polite"></p>
+      <div id="modprogress" class="hidden">
+        <progress id="modbar" max="100" style="width:100%"></progress>
+        <p class="muted" id="moddetail"></p>
+        <button class="smallbtn" id="cancelmodinstall">Cancelar importación</button>
+      </div>
+      <table id="modtable" style="margin-top:14px"></table>
+    </div>
+    <div class="card" id="openmodkitcard">
+      <h2>Modkit</h2>
+      <p class="muted">Crea y edita proyectos en la aplicación Modkit de escritorio incluida con este paquete.</p>
+      <button class="bigbtn gold" id="openmodkit">Abrir Modkit</button>
+    </div>
+  </section>
+
+  <!-- ============================ SUPPORT =========================== -->
+  <section id="tab-support" class="hidden">
+    <div class="callout info">
+      <span class="tag">Ayuda</span>
+      <div>¿El juego se cierra solo, muestra una <b>pantalla negra</b> o tiene tirones? Activa el registro
+      de diagnóstico abajo, juega hasta que ocurra el problema, luego crea un <b>paquete de soporte</b> y
+      adjúntalo en un issue de GitHub. Todo se queda en tu equipo hasta que decidas compartirlo.</div>
+    </div>
+    <div class="card">
+      <h2>Registro de diagnóstico</h2>
+      <label class="switch"><input type="checkbox" id="diagtoggle">
+        Registrar mis sesiones de juego (cierres, pantallas negras y rendimiento)</label>
+      <p class="muted" id="diagstate" style="margin-top:10px"></p>
+    </div>
+    <div class="card">
+      <h2>Última sesión de juego</h2>
+      <div id="diagsummary" class="muted">Aún no hay sesiones de diagnóstico registradas —
+        activa el registro arriba y presiona Jugar.</div>
+    </div>
+    <div class="card">
+      <h2>Registro de sesión</h2>
+      <div class="console" id="diaglog" style="height:260px">–</div>
+      <p class="muted" id="diagdir" style="margin-top:8px"></p>
+    </div>
+    <div class="card">
+      <h2>Captura de rendimiento</h2>
+      <p class="muted">Registra qué partes del juego son realmente exigentes: cuántas llamadas de dibujo
+        hay por cuadro y qué rutina las emite, cuántas variantes de shaders se compilan y en qué se
+        va el tiempo de cuadro. Sirve para decidir qué optimizar después. Ralentiza un poco el juego y
+        escribe un registro extra, así que déjalo apagado para jugar normalmente.</p>
+      <div class="callout warn" style="margin-top:12px">
+        <span class="tag">Cómo</span>
+        <div>Actívala, inicia el juego, juega la escena que te interesa durante uno o dos minutos y luego
+          <b>sal del juego normalmente</b> — cerrarlo a la fuerza pierde los datos. Después crea un paquete
+          de soporte abajo; la captura se incluye automáticamente.</div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="bigbtn" id="capturebtn">Preparar captura de rendimiento</button>
+        <span class="muted" id="capturemsg"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Paquete de soporte</h2>
+      <p class="muted">Empaqueta tus registros recientes, muestras de rendimiento, información del sistema y
+        ajustes en un solo archivo ZIP que puedes adjuntar a un
+        <a href="#" target="_blank" rel="noopener" id="issueslink">issue en GitHub</a>.
+        No contiene partidas guardadas ni contenido del juego, y no se sube nada automáticamente.</p>
+      <div class="row" style="margin-top:12px">
+        <button class="bigbtn gold" id="bundlebtn">Crear paquete de soporte</button>
+        <span class="muted" id="bundlemsg"></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============================= ABOUT ============================ -->
+  <section id="tab-about" class="hidden">
+    <div class="card" id="updatecard">
+      <h2>Actualizaciones</h2>
+      <div class="row">
+        <button class="bigbtn" id="updatebtn">Buscar actualizaciones</button>
+        <button class="bigbtn gold hidden" id="applyupdatebtn">Actualizar ahora</button>
+        <span class="muted" id="updatemsg"></span>
+      </div>
+    </div>
+
+    <div class="callout danger">
+      <span class="tag">Legal</span>
+      <div><b>Propiedad y aviso legal.</b> The Simpsons Game © 2007 Electronic Arts /
+      Fox. Este es un proyecto no oficial y sin fines de lucro de preservación y compatibilidad — no está
+      respaldado, patrocinado ni afiliado con EA, Fox ni ningún titular de derechos. Contiene <b>cero</b>
+      recursos originales del juego, código o contenido con derechos de autor; solo lee y traduce datos
+      de una copia del juego que <b>te pertenece legalmente</b>. Eres responsable de cumplir con tus
+      leyes locales respecto a copias de seguridad de medios propios. No se ofrece ningún tipo de garantía —
+      úsalo bajo tu propio riesgo.</div>
+    </div>
+
+    <div class="card">
+      <h2>Acerca de</h2>
+      <p class="muted">
+        <b>The Simpsons Game — Recompilado</b> <span id="verlabel"></span> es una
+        <b>recompilación estática</b> hecha por fans: el código original de Xbox 360 se traduce de forma
+        anticipada a un ejecutable nativo para tu equipo, en lugar de emularse instrucción por instrucción
+        en tiempo de ejecución — ejecutándose sobre una capa de GPU/kernel derivada de Xenia (el SDK de ReXGlue).
+      </p>
+      <h3>Estado por plataforma</h3>
+      <p class="muted">
+- <b>Linux / Steam Deck</b> — jugable: menús, guardado, video y jugabilidad completa.<br>
+- <b>Windows</b> — jugable, menos probado que en Linux.<br>
+- <b>Android</b> — planeado.
+      </p>
+      <h3>Créditos</h3>
+      <p class="muted">
+- Enfoque de recompilación estática al estilo de
+        <a href="https://github.com/hedge-dev/XenonRecomp" target="_blank" rel="noopener">XenonRecomp</a>.<br>
+- Emulación de GPU/kernel mediante el SDK de ReXGlue, derivado de
+        <a href="https://xenia.jp" target="_blank" rel="noopener">Xenia</a>, el emulador de Xbox 360.<br>
+- Usa SDL3, Dear ImGui, glslang/SPIRV-Tools, FFmpeg, spdlog, fmt y el perfilador Tracy,
+        cada uno bajo sus propias licencias de código abierto.<br>
+- Tipografía del launcher: Luckiest Guy por Astigmatic, bajo licencia Apache License 2.0.<br>
+        <span id="aboutgithub"></span>
+      </p>
+    </div>
+
+    <div class="footer-legal">
+      No afiliado con Electronic Arts, Fox ni Microsoft. Xbox 360 y marcas relacionadas son
+      marcas comerciales de sus respectivos propietarios. Este proyecto no distribuye datos del juego —
+      debes aportar tu propia copia obtenida legalmente.
+    </div>
+  </section>
+</div>
+
+<div class="toast" id="toast">Guardado</div>
+
+<div class="modal hidden" id="updatemodal">
+  <div class="box" style="width:520px">
+    <div class="head"><b>Actualización disponible</b>
+      <button class="smallbtn" id="updatelater">Más tarde</button></div>
+    <div style="padding:20px">
+      <p class="muted" id="updatemodaltext" style="margin-bottom:16px"></p>
+      <div class="row">
+        <button class="bigbtn gold" id="updatenowbtn">Actualizar ahora</button>
+        <span class="muted" id="updatemodalprogress"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal hidden" id="browsemodal">
+  <div class="box">
+    <div class="head"><b>Elige la ISO de tu juego</b>
+      <button class="smallbtn" id="browseclose">Cerrar</button></div>
+    <div class="path" id="browsepath"></div>
+    <div class="list" id="browselist"></div>
+  </div>
+</div>
+
+<script>
+const IS_ANDROID = typeof window.AndroidLauncher !== "undefined";
+const TOUCH_SCHEME_HINTS = {
+  simple: "Pon tu pulgar en cualquier parte a la izquierda para moverte y desliza a la derecha para mirar alrededor. Saltar, Atacar, Poder, Usar y Fijar son botones con nombre a la derecha; los botones superiores van pequeños arriba.",
+  gamepad: "Ambas palancas, la cruceta y todos los botones de un control de Xbox, para quienes ya conocen la distribución del control.",
+  off: "Sin controles táctiles: juega con un control Bluetooth o USB. Vuelve a elegir un esquema táctil aquí para mostrarlos de nuevo.",
+};
+function updateTouchSchemeHint() {
+  const hint = document.getElementById("touchschemehint");
+  const scheme = document.getElementById("s-touch_scheme");
+  if (hint && scheme) hint.textContent = TOUCH_SCHEME_HINTS[scheme.value] || "";
+}
+const TOKEN = "__TOKEN__";
+const $ = s => document.querySelector(s);
+const api = {
+  get: p => IS_ANDROID ? Promise.resolve().then(() => JSON.parse(AndroidLauncher.request("GET", p, "{}"))) : fetch(p, {headers:{"X-Token":TOKEN}}).then(r => r.json()),
+  post: (p, body) => IS_ANDROID ? Promise.resolve().then(() => JSON.parse(AndroidLauncher.request("POST", p, JSON.stringify(body || {})))) : fetch(p, {method:"POST", headers:{"X-Token":TOKEN,"Content-Type":"application/json"},
+                              body: JSON.stringify(body||{})}).then(r => r.json()),
+};
+
+/* tema */
+let themePref = IS_ANDROID ? AndroidLauncher.theme() : "__THEME__";
+{
+  const forced = /[?&]theme=(light|dark)/.exec(location.search);
+  if (forced) themePref = forced[1];
+}
+if (!["system", "light", "dark"].includes(themePref)) themePref = "system";
+const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function applyTheme(pref){
+  themePref = pref;
+  const dark = pref === "dark" || (pref === "system" && darkQuery && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+if (darkQuery) darkQuery.addEventListener("change", () => { if (themePref === "system") applyTheme("system"); });
+function saveTheme(pref){
+  applyTheme(pref);
+  $("#s-ui_theme").value = pref;
+  syncSelectLabel($("#s-ui_theme"));
+  api.post("/api/ui-theme", {theme: pref}).catch(() => {});
+}
+$("#themebtn").onclick = () => saveTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+
+let toastTimer = null;
+function showToast(text){
+  const t = $("#toast");
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+/* menús desplegables personalizados */
+function enhanceSelects(){
+  document.querySelectorAll("section select").forEach(sel => {
+    if (sel.closest(".customselect")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "customselect";
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "customselect-trigger";
+    trigger.setAttribute("role", "combobox");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.innerHTML = '<span class="label"></span><span class="arrow" aria-hidden="true">▼</span>';
+    trigger.querySelector(".label").id = sel.id + "-value";
+    wrap.appendChild(trigger);
+
+    const panel = document.createElement("div");
+    panel.className = "customselect-panel";
+    panel.id = sel.id + "-options";
+    panel.setAttribute("role", "listbox");
+    trigger.setAttribute("aria-controls", panel.id);
+    const label = document.querySelector('label[for="' + sel.id + '"]');
+    if (label) { label.id = label.id || sel.id + "-label"; trigger.setAttribute("aria-labelledby", label.id + " " + sel.id + "-value"); }
+    wrap.appendChild(panel);
+
+    const closeAll = () => document.querySelectorAll(".customselect.open")
+      .forEach(w => { w.classList.remove("open"); w.querySelector(".customselect-trigger").setAttribute("aria-expanded", "false"); });
+
+    const rebuildPanel = () => {
+      panel.innerHTML = "";
+      [...sel.options].forEach(opt => {
+        const row = document.createElement("button");
+        row.type = "button"; row.tabIndex = -1; row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", String(opt.value === sel.value)); row.disabled = opt.disabled;
+        row.className = "customselect-option" + (opt.value === sel.value ? " sel" : "");
+        row.textContent = opt.textContent;
+        row.onclick = () => {
+          sel.value = opt.value;
+          sel.dispatchEvent(new Event("change", {bubbles:true}));
+          syncSelectLabel(sel);
+          closeAll();
+          trigger.focus();
+        };
+        row.addEventListener("keydown", event => {
+          const choices = [...panel.querySelectorAll("button:not(:disabled)")], index = choices.indexOf(row);
+          if (["ArrowDown","ArrowUp","Home","End"].includes(event.key)) {
+            event.preventDefault();
+            const next = event.key === "Home" ? 0 : event.key === "End" ? choices.length - 1 :
+              (index + (event.key === "ArrowDown" ? 1 : -1) + choices.length) % choices.length;
+            choices[next].focus();
+          } else if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault(); row.click();
+          } else if (event.key === "Escape") {
+            event.preventDefault(); event.stopPropagation(); closeAll(); trigger.focus();
+          } else if (event.key === "Tab") closeAll();
+        });
+        panel.appendChild(row);
+      });
+    };
+
+    trigger.onclick = () => {
+      const isOpen = wrap.classList.contains("open");
+      closeAll();
+      if (!isOpen) { rebuildPanel(); wrap.classList.add("open"); }
+      trigger.setAttribute("aria-expanded", String(!isOpen));
+    };
+    trigger.addEventListener("keydown", event => {
+      if (!["ArrowDown","ArrowUp","Home","End"].includes(event.key)) return;
+      event.preventDefault(); closeAll(); rebuildPanel(); wrap.classList.add("open"); trigger.setAttribute("aria-expanded", "true");
+      const choices = [...panel.querySelectorAll("button:not(:disabled)")];
+      const selected = panel.querySelector('[aria-selected="true"]:not(:disabled)');
+      const row = event.key === "End" ? choices[choices.length - 1] : event.key === "Home" ? choices[0] : selected || choices[0];
+      if (row) row.focus();
+    });
+
+    syncSelectLabel(sel);
+  });
+  document.addEventListener("click", e => {
+    if (!e.target.closest(".customselect")) document.querySelectorAll(".customselect.open")
+      .forEach(w => { w.classList.remove("open"); w.querySelector(".customselect-trigger").setAttribute("aria-expanded", "false"); });
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape") document.querySelectorAll(".customselect.open")
+      .forEach(w => { w.classList.remove("open"); w.querySelector(".customselect-trigger").setAttribute("aria-expanded", "false"); });
+  });
+}
+function syncSelectLabel(sel){
+  const wrap = sel.closest(".customselect");
+  if (!wrap) return;
+  const opt = sel.options[sel.selectedIndex];
+  wrap.querySelector(".customselect-trigger").disabled = sel.disabled;
+  wrap.querySelector(".customselect-trigger .label").textContent = opt ? opt.textContent : "";
+}
+function syncAllSelectLabels(){
+  document.querySelectorAll(".customselect > select").forEach(syncSelectLabel);
+}
+$("#s-ui_theme").value = themePref;
+enhanceSelects();
+
+/* chispas de la rosquilla */
+(() => {
+  const d = $("#donut"), colors = ["#ffffff","#57B9E8","#FFD90F","#7CB342","#8E24AA","#F2711C"];
+  for (let i = 0; i < 12; i++){
+    const s = document.createElement("i"), a = i / 12 * 2 * Math.PI, r = 17;
+    s.style.left = (29 + Math.cos(a) * r - 3) + "px"; s.style.top = (29 + Math.sin(a) * r - 1) + "px";
+    s.style.background = colors[i % colors.length];
+    s.style.transform = `rotate(${(a * 57 + 90) | 0}deg)`; d.appendChild(s);
+  }
+  d.onclick = () => {
+    d.classList.add("fast");
+    showToast("Mmm… rosquilla.");
+    setTimeout(() => d.classList.remove("fast"), 1200);
+  };
+})();
+
+/* pestañas */
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  document.querySelectorAll("section").forEach(s => s.classList.add("hidden"));
+  $("#tab-" + b.dataset.tab).classList.remove("hidden");
+  if (b.dataset.tab === "support") refreshDiag();
+});
+{
+  const tab = document.querySelector(`nav button[data-tab="${location.hash.slice(1)}"]`);
+  if (tab) tab.click();
+}
+
+/* rotación de imágenes de portada */
+let artList = [], artIdx = 0, artVersion = 0, shownArtVersion = -1;
+setInterval(() => {
+  if (artList.length < 2 || (lastStatus && lastStatus.running) ||
+      document.visibilityState !== "visible" || $("#tab-play").classList.contains("hidden")) return;
+  artIdx = (artIdx + 1) % artList.length;
+  const img = $("#heroimg");
+  img.style.opacity = 0;
+  setTimeout(() => { img.src = "/art/" + artList[artIdx] + "?v=" + artVersion; img.style.opacity = 1; }, 500);
+}, 15000);
+
+/* ajustes específicos para Android */
+if (IS_ANDROID) {
+  const hide = el => { if (el) el.dataset.desktopOnly = ""; };
+  for (const id of ["steambtn", "steammsg", "stopbtn", "isopath", "browsebtn"]) hide($("#" + id));
+  for (const id of ["capturebtn"]) hide($("#" + id).closest(".card"));
+  $("#regenart").closest(".row").querySelector("p").textContent = "Las imágenes en la pestaña Jugar son cuadros de las cinemáticas de tu copia instalada, generadas en este dispositivo.";
+  for (const id of ["s-fullscreen", "s-resolution", "s-vulkan_device"]) hide($("#" + id).closest(".field"));
+  hide($("#s-mnk_mode").closest(".card"));
+  hide($("#ctrlresetall").closest(".card"));
+  hide($("#overlaytable").closest(".card"));
+  $("#s-resolution_scale option[value='1']").textContent = "1× — 720p (recomendado en celulares)";
+  $("#s-swap_post_effect option[value='fxaa']").textContent = "FXAA — bordes suaves";
+  $("#s-swap_post_effect").closest(".field").querySelector(".hint").textContent = "Suaviza los bordes dentados a la resolución de renderizado. Una intensidad mayor puede ablandar el texto; las escalas más altas ya suavizan bordes y requieren más GPU. Requiere reinicio.";
+  $("#s-native_rt_original_resolution_targets").closest(".field").querySelector(".hint").textContent = "Las sombras en resolución original usan menos memoria de GPU y funcionan en 2× y 3×. Sin efecto en 1×. Requiere reinicio.";
+  $("#s-gpu").innerHTML = '<option value="vulkan">Vulkan (Android)</option>';
+  $("#installbtn").textContent = "Elegir ISO del juego";
+  $("#tab-install .callout div").innerHTML = 'Elige tu propia <b>ISO de The Simpsons Game (Xbox 360)</b>; la aplicación la extrae e instala en este dispositivo. ¿Ya está extraída? Importa la carpeta del juego o su carpeta padre. Tus partidas y ajustes se guardan por separado.';
+  $("#tab-install .card h2").textContent = "Instala tu juego";
+  $("#tab-about h3").nextElementSibling.innerHTML = '• <b>Android ARM64</b> — compilación en desarrollo. Renderizado Vulkan y controles táctiles; validación en teléfonos aún en progreso.<br>• <b>Windows / Linux</b> — compilaciones de escritorio disponibles por separado.';
+}
+
+/* consulta de estado */
+let lastStatus = null;
+let lastPatchSig = "";
+async function refresh(){
+  try{
+    const st = await api.get("/api/status");
+    const gameEnded = lastStatus && lastStatus.running && !st.running;
+    lastStatus = st;
+    if (gameEnded && settingsLoaded && !savePending && !savingSettings) loadSettings().catch(() => {});
+    renderCapture(st.capture_armed);
+    artList = st.art || [];
+    artVersion = st.art_version || 0;
+    $("#hero").classList.toggle("noart", !artList.length);
+    $("#heroplaceholder").textContent = st.art_running ? "Sacando imágenes de tus cinemáticas…" :
+      st.gamedata_ready ? "Aún no hay imágenes — Pestaña Instalar → Imágenes del launcher → Regenerar" :
+      "Instala tu juego y Springfield aparecerá aquí";
+    const img = $("#heroimg");
+    const wantSrc = artList.length ? "/art/" + artList[0] + "?v=" + artVersion : "";
+    if (wantSrc && img.getAttribute("src") !== wantSrc &&
+        (!img.getAttribute("src") || artVersion !== shownArtVersion)) {
+      img.src = wantSrc;
+      artIdx = 0;
+      shownArtVersion = artVersion;
+    }
+    const regenBtn = $("#regenart");
+    if (regenBtn) {
+      regenBtn.disabled = !!st.art_running;
+      regenBtn.textContent = st.art_running ? "Generando…" : "Regenerar";
+    }
+    const ready = st.engine_ready && st.gamedata_ready;
+    $("#playbtn").disabled = !ready || st.running || (IS_ANDROID && st.install.running);
+    $("#playbtn").textContent = st.running ? "En curso…" : "Jugar";
+    $("#stopbtn").classList.toggle("hidden", !st.running);
+    $("#playstatus").textContent = st.running ? "El juego está abierto — ¡diviértete en Springfield!" :
+      st.preparing ? st.install.message || "Preparando el juego…" :
+      IS_ANDROID && st.install.running ? st.install.message || "Importando tu juego…" :
+      ready ? `Listo para jugar · motor ${st.engine_date} · launcher v${st.version}` :
+      !st.engine_ready ? "Falta el binario del motor — compila el proyecto primero" :
+      IS_ANDROID ? "Abre la pestaña Instalar y elige tu ISO o carpeta del juego" : "Datos del juego no instalados — abre la pestaña Instalar y usa tu ISO";
+    const platformNames = {
+      "Linux / Steam Deck": "Linux / Steam Deck",
+      "Windows": "Windows",
+      "Android": "Android",
+    };
+    const platformStates = {
+      ready: "listo",
+      experimental: "experimental",
+      preview: "vista previa",
+      development: "en desarrollo",
+      planned: "planeado",
+    };
+    $("#platformbadges").innerHTML = st.platforms.map(p =>
+      `<span class="badge ${p.state}"><span class="dot"></span>${platformNames[p.name] || p.name} — ${platformStates[p.state] || p.state}</span>`).join("");
+    $("#verlabel").textContent = "v" + st.version;
+    $("#verchip").textContent = "v" + st.version;
+    if (st.update && st.update.checked) {
+      $("#updatemsg").textContent = st.update.applying ? (st.update.apply_msg || "Actualizando…") : st.update.msg;
+      $("#applyupdatebtn").classList.toggle("hidden", !st.update.update_available);
+      $("#applyupdatebtn").disabled = !!st.update.applying;
+      $("#updatebtn").disabled = !!st.update.applying;
+      maybePromptUpdate(st.update, st.version);
+    }
+    if (st.github_repo) {
+      $("#aboutgithub").innerHTML = `• Código fuente: <a href="https://github.com/${st.github_repo}" target="_blank" rel="noopener">github.com/${st.github_repo}</a>`;
+      $("#issueslink").href = `https://github.com/${st.github_repo}/issues`;
+    }
+    const inst = st.install;
+    const ilog = $("#installlog");
+    const itext = (inst.log && inst.log.length) ? inst.log.join("\n") : "–";
+    const isel = window.getSelection();
+    if (itext !== ilog.textContent && !(isel && !isel.isCollapsed && ilog.contains(isel.anchorNode))) {
+      const iStuck = ilog.scrollHeight - ilog.scrollTop - ilog.clientHeight < 24;
+      ilog.textContent = itext;
+      if (iStuck) ilog.scrollTop = 1e9;
+    }
+    $("#installbtn").disabled = inst.running;
+    $("#importfolderbtn").disabled = inst.running;
+    $("#installstate").innerHTML = inst.running ? "Trabajando…" :
+      inst.ok === true ? '<span class="ok">Instalado correctamente.</span>' :
+      inst.ok === false ? '<span class="err">Falló la instalación — revisa el registro abajo.</span>' :
+      st.gamedata_ready ? (IS_ANDROID ? "Los archivos del juego están importados. Importa otra carpeta para reemplazarlos; las partidas se conservan." : "Los datos del juego ya están instalados. Puedes reinstalar encima desde otra ISO.") :
+      "Aún no se encontraron datos del juego.";
+    if (IS_ANDROID && inst.running) $("#installstate").textContent = inst.message || "Preparando la importación…";
+    const hasProgress = IS_ANDROID && (inst.running || inst.ok === true);
+    $("#installprogress").classList.toggle("hidden", !hasProgress);
+    if (hasProgress) {
+      const percent = Number.isFinite(inst.percent) && inst.percent >= 0 ? inst.percent : null;
+      if (percent === null) $("#installbar").removeAttribute("value");
+      else $("#installbar").value = percent;
+      $("#installpercent").textContent = percent === null ? "Escaneando carpetas…" : percent + "%";
+      $("#installcounts").textContent = inst.total_files ? `${inst.files || 0} / ${inst.total_files} archivos` : "";
+      const bytes = n => n >= 1024 ** 3 ? (n / 1024 ** 3).toFixed(2) + " GB" : (n / 1024 ** 2).toFixed(1) + " MB";
+      const parts = [];
+      if (inst.bytes != null && inst.total_bytes >= 0) parts.push(`${bytes(inst.bytes)} / ${bytes(inst.total_bytes)} · faltan ${bytes(Math.max(0, inst.total_bytes - inst.bytes))}`);
+      else if (inst.bytes) parts.push(`${bytes(inst.bytes)} copiados · la fuente no reporta tamaños de archivo`);
+      if (Number.isFinite(inst.remaining_seconds)) {
+        const seconds = Math.max(1, inst.remaining_seconds);
+        parts.push(seconds >= 60 ? `aprox. ${Math.ceil(seconds / 60)} min restantes` : `aprox. ${seconds} seg restantes`);
+      }
+      $("#installdetail").textContent = parts.join(" · ");
+    }
+    $("#cancelinstall").classList.toggle("hidden", !IS_ANDROID || !inst.running || inst.phase === "preparing" || inst.phase === "finishing");
+    $("#backuptable").innerHTML = (st.backups||[]).map(b =>
+      `<tr><td>${b.name}</td><td>${b.date}</td><td>${b.size_kb} KB</td>
+       <td><button class="smallbtn" onclick="restoreSave('${b.name}')">Restaurar</button></td></tr>`).join("") ||
+      "<tr><td class='muted'>Aún no hay respaldos.</td></tr>";
+    renderMods(st);
+    const patchSig = JSON.stringify(st.patches||[]);
+    if (patchSig !== lastPatchSig) {
+      lastPatchSig = patchSig;
+      $("#patchlist").innerHTML = (st.patches||[]).map(p => `
+        <div class="patchrow">
+          <div><b>${p.name}</b><div class="desc">${p.desc}</div></div>
+          ${p.available && p.options
+            ? `<div style="min-width:280px"><select onchange="setPatchOption('${p.id}', this.value)">
+                 ${p.options.map(o => `<option value="${o.id}" ${o.id===p.state?"selected":""}>${o.name}</option>`).join("")}
+               </select></div>`
+            : p.available && (p.state === "on" || p.state === "off")
+            ? `<button class="bigbtn ${p.state==="on"?"alt":""}" onclick="togglePatch('${p.id}', ${p.state!=="on"})">
+                 ${p.state==="on" ? "Activado — clic para desactivar" : "Activar"}</button>`
+            : `<span class="muted">${p.state}</span>`}
+        </div>`).join("");
+      enhanceSelects();
+    }
+  }catch(e){ $("#playstatus").textContent = "no se pudo conectar con el launcher"; }
+}
+setInterval(() => { if (document.visibilityState === "visible") refresh(); }, IS_ANDROID ? 750 : 2000); refresh();
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
+$("#cancelinstall").onclick = () => api.post("/api/cancel-install").then(r => {
+  if (!r.ok) showToast(r.msg || "No se pudo cancelar la importación.");
+  refresh();
+});
+$("#cancelmodinstall").onclick = $("#cancelinstall").onclick;
+$("#importfolderbtn").onclick = () => api.post("/api/import-folder").then(r => {
+  if (!r.ok) showToast(r.msg || "No se pudo abrir el selector de carpetas.");
+  refresh();
+});
+
+/* banner de entrada */
+function updateBanner(mnk){
+  const b = $("#inputbanner"), t = $("#inputbannertext");
+  if (IS_ANDROID) {
+    t.innerHTML = "Usa el <u>control táctil</u> o conecta un control físico. Ajusta palancas, tamaño y opacidad en Ajustes → Controles.";
+    return;
+  }
+  if (mnk){
+    b.classList.add("kbm");
+    t.innerHTML = "Jugando con <u>teclado y mouse</u> — presiona F1 en el juego para ver los controles. También puedes usar un control.";
+  } else {
+    b.classList.remove("kbm");
+    t.innerHTML = "Configurado para un <u>control</u> — para jugar con teclado y mouse, actívalo en Ajustes → Teclado y mouse.";
+  }
+}
+
+/* registro del juego */
+let lastLogText = null, logPollAfterStop = 0;
+setInterval(async () => {
+  if ($("#tab-play").classList.contains("hidden")) return;
+  const running = !lastStatus || lastStatus.running;
+  if (running) {
+    logPollAfterStop = 1;
+  } else if (logPollAfterStop > 0) {
+    logPollAfterStop--;
+  } else {
+    return;
+  }
+  const r = await api.get("/api/log").catch(()=>null);
+  if (!r || !r.lines) return;
+  const el = $("#gamelog");
+  const text = r.lines.join("\n") || "–";
+  if (text === lastLogText) return;
+  lastLogText = text;
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed && el.contains(sel.anchorNode)) return;
+  const stuckToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  el.textContent = text;
+  if (stuckToBottom) el.scrollTop = 1e9;
+}, 3000);
+
+document.addEventListener("keydown", e => {
+  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "a") return;
+  const pane = e.target.closest && e.target.closest(".console");
+  if (!pane) return;
+  e.preventDefault();
+  const range = document.createRange();
+  range.selectNodeContents(pane);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+});
+
+$("#copylogbtn").onclick = async () => {
+  const btn = $("#copylogbtn"), text = $("#gamelog").textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    btn.textContent = "¡Copiado!";
+  } catch (err) {
+    const range = document.createRange();
+    range.selectNodeContents($("#gamelog"));
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    btn.textContent = "Presiona Ctrl+C";
+  }
+  setTimeout(() => { btn.textContent = "Copiar"; }, 2000);
+};
+
+/* jugar / detener / steam */
+$("#playbtn").onclick = async () => {
+  if (!await flushSettings()) return;
+  api.post("/api/launch").then(r => {
+    $("#playstatus").textContent = r.ok ? "" : ("Error al iniciar: " + (r.msg || r.error || "error desconocido"));
+    refresh();
+  }).catch(e => { $("#playstatus").textContent = "Falló la solicitud de inicio: " + e; });
+};
+$("#quicklaunchbtn").onclick = async () => {
+  if (!await flushSettings()) return;
+  const target = $("#quicklaunchselect").value;
+  $("#quicklaunchmsg").textContent = "Iniciando rápido " + target + "…";
+  api.post("/api/launch", {quick_launch: target}).then(r => {
+    $("#quicklaunchmsg").textContent = r.ok ? ("¡Se inició " + target + "!") : ("Error al iniciar: " + (r.msg || r.error || "error desconocido"));
+    refresh();
+  }).catch(e => { $("#quicklaunchmsg").textContent = "Falló la solicitud de inicio: " + e; });
+};
+$("#stopbtn").onclick = () => api.post("/api/stop").then(r => {
+  if (!r.ok) $("#playstatus").textContent = "Error al detener: " + (r.msg || r.error || "error desconocido");
+  refresh();
+}).catch(e => { $("#playstatus").textContent = "Falló la solicitud para detener: " + e; });
+$("#steambtn").onclick = async () => {
+  const button = $("#steambtn");
+  button.disabled = true;
+  $("#steammsg").textContent = "Agregando el launcher a Steam…";
+  try {
+    const r = await api.post("/api/add-to-steam");
+    $("#steammsg").textContent = r.msg || r.error || "Steam no devolvió un resultado.";
+  } catch (e) {
+    $("#steammsg").textContent = "No se pudo contactar con el launcher: " + e;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+/* instalar + explorador modal */
+$("#installbtn").onclick = () => {
+  if (IS_ANDROID) {
+    api.post("/api/install").then(r => { if (!r.ok) showToast(r.msg || "No se pudo abrir el selector de carpetas."); refresh(); });
+    return;
+  }
+  const iso = $("#isopath").value.trim();
+  if (!iso) { alert("Elige primero tu archivo ISO (Explorar…)."); return; }
+  api.post("/api/install", {iso_path: iso}).then(refresh);
+};
+$("#regenart").onclick = () => {
+  const b = $("#regenart");
+  b.disabled = true;
+  b.textContent = "Generando…";
+  api.post("/api/regen-art").then(refresh);
+};
+let browseKind = "iso";
+function closeBrowse(){ $("#browsemodal").classList.add("hidden"); }
+$("#browsebtn").onclick = () => { browseKind = "iso"; $("#browsemodal").classList.remove("hidden"); loadBrowse("").catch(closeBrowse); };
+$("#modinstallbtn").onclick = async () => {
+  if (IS_ANDROID) {
+    const r = await api.post("/api/mods", {action:"install"});
+    if (!r.ok) showToast(r.msg || "No se pudo abrir el selector de mods.");
+  } else {
+    browseKind = "mod";
+    $("#browsemodal").classList.remove("hidden");
+    loadBrowse("").catch(closeBrowse);
+  }
+};
+$("#browseclose").addEventListener("click", closeBrowse);
+$("#browsemodal").addEventListener("click", e => { if (e.target === $("#browsemodal")) closeBrowse(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape"){ closeBrowse(); $("#updatemodal").classList.add("hidden"); }
+});
+async function loadBrowse(path){
+  const d = await api.get("/api/browse?path=" + encodeURIComponent(path) + "&kind=" + browseKind);
+  $("#browsepath").textContent = d.path || "Elige una ubicación inicial";
+  const list = $("#browselist");
+  list.textContent = "";
+  const addEntry = (label, extra, fn) => {
+    const div = document.createElement("div");
+    div.className = "entry";
+    const s1 = document.createElement("span"); s1.textContent = label; div.appendChild(s1);
+    if (extra){ const s2 = document.createElement("span"); s2.className = "muted"; s2.textContent = extra; div.appendChild(s2); }
+    div.onclick = fn;
+    list.appendChild(div);
+  };
+  if (d.up !== null && d.path) addEntry("..", "", () => loadBrowse(d.up));
+  for (const e of d.entries){
+    if (e.dir) addEntry(e.name, "", () => loadBrowse(e.path));
+    else addEntry(e.name, e.size_mb + " MB", () => browseKind === "mod" ? installMod(e.path) : pickIso(e.path));
+  }
+  if (!d.entries.length && !(d.up !== null && d.path)){
+    const div = document.createElement("div"); div.className = "entry muted";
+    div.textContent = browseKind === "mod" ? "No hay carpetas ni paquetes ZIP aquí." : "No hay carpetas ni archivos ISO aquí."; list.appendChild(div);
+  }
+}
+function pickIso(p){ $("#isopath").value = p; closeBrowse(); }
+
+let lastModSignature = "";
+$("#openmodkitcard").classList.toggle("hidden", IS_ANDROID);
+$("#openmodkit").onclick = async () => {
+  const result = await api.post("/api/open-modkit", {});
+  $("#modstatus").textContent = result.msg || "No se pudo abrir Modkit.";
+};
+async function changeMod(body){
+  const r = await api.post("/api/mods", body);
+  $("#modstatus").textContent = r.msg || (r.ok ? "Mods actualizados." : "No se pudieron actualizar los mods.");
+  if (r.conflicts && r.conflicts.length) {
+    $("#modstatus").textContent += " " + r.conflicts.map(c => `${c.winner} tiene prioridad para ${c.path}.`).join(" ");
+  }
+  lastModSignature = "";
+  await refresh();
+}
+async function installMod(path){ closeBrowse(); await changeMod({action:"install",path}); }
+function renderMods(st){
+  const importing = IS_ANDROID && st.install && st.install.target === "mod";
+  const busy = importing && st.install.running;
+  const changing = !!st.running || !!(st.install && st.install.running);
+  $("#s-mods_language").disabled = changing;
+  $("#modprogress").classList.toggle("hidden", !busy);
+  $("#modinstallbtn").disabled = !!st.running || !!(st.install && st.install.running);
+  if (importing) {
+    const inst = st.install;
+    $("#modstatus").textContent = inst.message || (busy ? "Importando mod…" : inst.ok ? "Mod instalado. Actívalo cuando estés listo." : "Importación de mod detenida.");
+    if (Number.isFinite(inst.percent) && inst.percent >= 0) $("#modbar").value = inst.percent;
+    else $("#modbar").removeAttribute("value");
+    const amount = n => (n / 1024 ** 2).toFixed(1) + " MB";
+    const counts = inst.total_bytes > 0 ? `${amount(inst.bytes || 0)} / ${amount(inst.total_bytes)}` : `${inst.files || 0} archivos`;
+    $("#moddetail").textContent = (inst.percent >= 0 ? inst.percent + "% · " : "") + counts;
+    $("#cancelmodinstall").disabled = inst.phase === "finishing";
+  }
+  const signature = JSON.stringify([st.mods,st.modkit_ready,st.running,changing]);
+  if (signature === lastModSignature) return;
+  lastModSignature = signature;
+  const table = $("#modtable"); table.textContent = "";
+  const mods = (st.mods || []).slice().sort((a,b) => {
+    const ap = a.requested ? a.priority : 100000, bp = b.requested ? b.priority : 100000;
+    return ap - bp || String(a.name).localeCompare(String(b.name));
+  });
+  const selected = mods.filter(m => m.requested).map(m => m.id);
+  for (const mod of mods) {
+    const row = document.createElement("tr"), info = document.createElement("td"), controls = document.createElement("td");
+    const name = document.createElement("b"); name.textContent = mod.name; info.appendChild(name);
+    const detail = document.createElement("div"); detail.className = "muted";
+    detail.textContent = mod.error || [mod.version, mod.author ? `por ${mod.author}` : "", mod.description].filter(Boolean).join(" · ");
+    info.appendChild(detail);
+    if (mod.id) {
+      const toggle = document.createElement("button"); toggle.className = "smallbtn";
+      toggle.textContent = mod.enabled ? (mod.requested ? "Desactivar" : "Requerido") : "Activar";
+      toggle.disabled = changing || (!mod.requested && mod.enabled) || (!mod.enabled && !st.modkit_ready);
+      toggle.onclick = () => changeMod({action:"enable",id:mod.id,enabled:!mod.enabled}); controls.appendChild(toggle);
+      if (mod.requested) for (const delta of [-1,1]) {
+        const button = document.createElement("button"); button.className = "smallbtn";
+        button.textContent = delta < 0 ? "↑" : "↓"; button.setAttribute("aria-label", delta < 0 ? "Mayor prioridad" : "Menor prioridad");
+        const index = selected.indexOf(mod.id), next = index + delta;
+        button.disabled = changing || next < 0 || next >= selected.length;
+        button.onclick = () => {const order=selected.slice(); [order[index],order[next]]=[order[next],order[index]]; changeMod({action:"order",enabled:order});};
+        controls.appendChild(button);
+      }
+    }
+    row.append(info,controls); table.appendChild(row);
+  }
+  if (!mods.length) {
+    const row = table.insertRow(), cell = row.insertCell(); cell.className = "muted";
+    cell.textContent = "No hay mods instalados.";
+  }
+  if (!st.modkit_ready && !st.running) $("#modstatus").textContent = "Instala una compilación del juego con soporte para Modkit para activar mods.";
+}
+
+/* partidas guardadas */
+$("#backupbtn").onclick = async () => {
+  const r = await api.post("/api/backup-saves");
+  $("#backupmsg").textContent = r.msg;
+  refresh();
+};
+async function restoreSave(name){
+  if (!confirm("¿Restaurar este respaldo? Las partidas actuales se sobrescribirán.")) return;
+  const r = await api.post("/api/restore-saves", {name});
+  $("#backupmsg").textContent = r.ok ? "Restaurado." : r.msg;
+}
+
+/* parches */
+async function setPatchOption(id, value){
+  try {
+    const r = await api.post("/api/patch", {id, value});
+    if (!r.ok) alert("Falló el parche: " + (r.msg || r.error || "error desconocido"));
+  } catch (e) {
+    alert("Falló la solicitud del parche: " + e);
+  }
+  refresh();
+}
+async function togglePatch(id, enable){
+  try {
+    const r = await api.post("/api/patch", {id, enable});
+    if (!r.ok) alert("Falló el parche: " + (r.msg || r.error || "error desconocido"));
+  } catch (e) {
+    alert("Falló la solicitud del parche: " + e);
+  }
+  refresh();
+}
+
+/* diagnóstico / soporte */
+async function refreshDiag(){
+  if ($("#tab-support").classList.contains("hidden")) return;
+  const d = await api.get("/api/diagnostics").catch(()=>null);
+  if (!d) return;
+  $("#diagtoggle").checked = d.enabled;
+  if (IS_ANDROID) $("#diagtoggle").closest("label").dataset.desktopOnly = "";
+  $("#diagstate").innerHTML = IS_ANDROID ? "Los registros del juego se guardan en este dispositivo. Crea un paquete de soporte después de reproducir un problema gráfico o de audio." : d.enabled
+    ? 'El registro de diagnóstico está <b class="ok">ACTIVADO</b> — cada sesión guarda la salida del ' +
+      'juego más muestras de CPU, RAM y GPU cada 2 segundos. El impacto es mínimo, así que puedes ' +
+      'dejarlo encendido.'
+    : 'El registro de diagnóstico está <b>DESACTIVADO</b> — actívalo si el juego se cierra, muestra ' +
+      'pantalla negra o va mal, y luego juega hasta que vuelva a ocurrir el problema.';
+  const s = d.last_summary;
+  if (s){
+    const rows = [
+      ["Cuándo", s.ended || ""],
+      ["Resultado", s.exit_desc || ""],
+      ["Duración", (s.duration_s ?? "?") + " s"],
+      s.peak_rss_mb ? ["Pico de RAM del juego", s.peak_rss_mb + " MB"] : null,
+      s.avg_cpu_percent != null ? ["CPU promedio", s.avg_cpu_percent + "%"] : null,
+      s.max_gpu_percent != null ? ["Pico de uso de GPU", s.max_gpu_percent + "%"] : null,
+    ].filter(Boolean);
+    const okExit = s.exit_code === 0;
+    $("#diagsummary").innerHTML =
+      "<table>" + rows.map(r => `<tr><th style="width:170px">${r[0]}</th><td>${r[1]}</td></tr>`).join("") + "</table>" +
+      `<div class="callout ${okExit ? "info" : "warn"}" style="margin:12px 0 0">` +
+      `<span class="tag">${okExit ? "OK" : "Problema"}</span><div>${s.diagnosis || ""}</div></div>`;
+  }
+  $("#diaglog").textContent = (d.tail && d.tail.length) ? d.tail.join("\n") : "–";
+  $("#diaglog").scrollTop = 1e9;
+  if (d.dir) $("#diagdir").textContent = "Los registros se guardan en " + d.dir;
+}
+setInterval(refreshDiag, 3000); refreshDiag();
+$("#diagtoggle").onchange = async e => {
+  await api.post("/api/diagnostics", {enable: e.target.checked}).catch(()=>null);
+  refreshDiag();
+};
+function renderCapture(armed){
+  const b = $("#capturebtn");
+  b.textContent = armed ? "Desactivar captura de rendimiento" : "Preparar captura de rendimiento";
+  b.classList.toggle("gold", !armed);
+  if (armed && !$("#capturemsg").textContent) {
+    $("#capturemsg").textContent = "Preparada — se activa en el próximo inicio.";
+  }
+}
+$("#capturebtn").onclick = async () => {
+  const armed = $("#capturebtn").textContent.startsWith("Desactivar");
+  $("#capturemsg").textContent = "…";
+  try {
+    const r = await api.post("/api/capture", { enable: !armed });
+    $("#capturemsg").textContent = r.msg || "";
+    renderCapture(r.armed);
+  } catch (e) {
+    $("#capturemsg").textContent = "Error: " + e;
+  }
+};
+$("#bundlebtn").onclick = async () => {
+  $("#bundlemsg").textContent = "empaquetando…";
+  const r = await api.post("/api/support-bundle").catch(()=>({ok:false, msg:"falló la solicitud"}));
+  $("#bundlemsg").textContent = r.ok ? "Guardado: " + r.msg : (r.msg || "error");
+};
+
+/* aviso automático de actualización */
+let updatePromptShown = false;
+function maybePromptUpdate(u, currentVersion){
+  const modal = $("#updatemodal");
+  if (!modal.classList.contains("hidden")){
+    if (u.applying){
+      $("#updatenowbtn").disabled = true;
+      $("#updatemodalprogress").textContent = u.apply_msg || "Actualizando…";
+    } else if (u.apply_msg && !u.update_available){
+      $("#updatenowbtn").disabled = true;
+      $("#updatemodalprogress").textContent = u.apply_msg;
+    }
+    return;
+  }
+  if (u.update_available && !u.applying && !updatePromptShown){
+    updatePromptShown = true;
+    $("#updatemodaltext").innerHTML = u.repair
+      ? `La actualización a <b>v${currentVersion}</b> no se terminó: el launcher anterior no ` +
+        `pudo instalar los archivos que agregó esta versión, así que los mods y el Modkit no están disponibles.` +
+        `<br><br>Al finalizar se descarga la versión una vez más sin tocar tus partidas, ` +
+        `ajustes ni datos instalados del juego. ¿Finalizar ahora?`
+      : `Hay una nueva versión del launcher y del motor del juego: <b>${u.latest_tag}</b> ` +
+        `(tienes <b>v${currentVersion}</b>).<br><br>Actualizar toma un minuto y no ` +
+        `toca tus partidas, ajustes ni datos instalados del juego. ¿Actualizar ahora?`;
+    $("#updatenowbtn").disabled = false;
+    $("#updatemodalprogress").textContent = "";
+    modal.classList.remove("hidden");
+  }
+}
+$("#updatelater").onclick = () => $("#updatemodal").classList.add("hidden");
+$("#updatemodal").addEventListener("click", e => {
+  if (e.target === $("#updatemodal")) $("#updatemodal").classList.add("hidden");
+});
+$("#updatenowbtn").onclick = async () => {
+  $("#updatenowbtn").disabled = true;
+  $("#updatemodalprogress").textContent = "iniciando actualización…";
+  await api.post("/api/apply-update").catch(() => {
+    $("#updatemodalprogress").textContent = "falló la solicitud — prueba desde la pestaña Acerca de";
+  });
+};
+
+/* actualizaciones */
+$("#updatebtn").onclick = async () => {
+  $("#updatemsg").textContent = "buscando…";
+  await api.post("/api/check-updates");
+  setTimeout(refresh, 1500);
+};
+$("#applyupdatebtn").onclick = async () => {
+  if (!confirm("¿Descargar e instalar la última versión ahora? Cierra el juego primero si está abierto.")) return;
+  $("#updatemsg").textContent = "iniciando actualización…";
+  await api.post("/api/apply-update");
+};
+
+/* controles de teclado y mouse */
+const CONTROLS = [
+  ["keybind_lstick_up", "Mover adelante", "Palanca izq."],
+  ["keybind_lstick_down", "Mover atrás", "Palanca izq."],
+  ["keybind_lstick_left", "Mover a la izquierda", "Palanca izq."],
+  ["keybind_lstick_right", "Mover a la derecha", "Palanca izq."],
+  ["keybind_walk", "Caminar (mantener)", ""],
+  ["keybind_rstick_up", "Mirar arriba", "Palanca der."],
+  ["keybind_rstick_down", "Mirar abajo", "Palanca der."],
+  ["keybind_rstick_left", "Mirar a la izquierda", "Palanca der."],
+  ["keybind_rstick_right", "Mirar a la derecha", "Palanca der."],
+  ["keybind_a", "Saltar / confirmar", "A"],
+  ["keybind_x", "Atacar", "X"],
+  ["keybind_b", "Ataque especial (mantener) / volver", "B"],
+  ["keybind_y", "Acción — hablar, usar, recoger", "Y"],
+  ["keybind_left_trigger", "Fijar objetivo (mantener)", "LT"],
+  ["keybind_right_trigger", "Gatillo derecho", "RT"],
+  ["keybind_left_shoulder", "Botón superior izquierdo", "LB"],
+  ["keybind_right_shoulder", "Botón superior derecho", "RB"],
+  ["keybind_dpad_up", "Cambiar personaje — arriba", "Cruceta"],
+  ["keybind_dpad_right", "Cambiar personaje — derecha", "Cruceta"],
+  ["keybind_dpad_down", "Cambiar personaje — abajo", "Cruceta"],
+  ["keybind_dpad_left", "Cambiar personaje — izquierda", "Cruceta"],
+  ["keybind_back", "Lista de tareas", "Atrás"],
+  ["keybind_start", "Pausa", "Inicio"],
+  ["keybind_lstick_press", "Clic en palanca izquierda", "LS"],
+  ["keybind_rstick_press", "Clic en palanca derecha", "RS"],
+];
+const OVERLAY_KEYS = [
+  ["bind_controls", "Lista de controles de teclado y mouse"],
+  ["bind_debug_menu", "Menú de depuración (control: RB + Izquierda)"],
+  ["bind_settings", "Ajustes (las teclas también se cambian ahí)"],
+  ["bind_debug_overlay", "Superposición de FPS y depuración"],
+  ["bind_console", "Consola"],
+  ["bind_freecam", "Activar/desactivar cámara libre (control: L3+R3)"],
+  ["bind_photo_mode", "Modo foto: mundo en pausa, HUD oculto (control: Y con cámara libre)"],
+];
+let binds = {}, bindDefaults = {};
+const CODE_NAMES = {Space:"Espacio", Enter:"Intro", NumpadEnter:"Intro numérica", Escape:"Esc",
+  Tab:"Tab", Backspace:"Retroceso", Delete:"Suprimir", Insert:"Insertar", Home:"Inicio", End:"Fin",
+  PageUp:"Repág", PageDown:"AvPág", ArrowLeft:"Izquierda", ArrowRight:"Derecha", ArrowUp:"Arriba",
+  ArrowDown:"Abajo", ShiftLeft:"Mayús", ShiftRight:"Mayús", ControlLeft:"Control",
+  ControlRight:"Control", AltLeft:"Alt", AltRight:"Alt", Backquote:"Acento grave", Minus:"Menos",
+  Equal:"Más", Comma:"Coma", Period:"Punto", Semicolon:"Punto y coma", Slash:"Barra",
+  Backslash:"Barra invertida", BracketLeft:"Corchete izquierdo", BracketRight:"Corchete derecho",
+  Quote:"Comilla", NumpadAdd:"Más numérico", NumpadSubtract:"Menos numérico",
+  NumpadMultiply:"Asterisco numérico", NumpadDivide:"Barra numérica", CapsLock:"Bloq Mayús",
+  NumLock:"Bloq Num", ScrollLock:"Bloq Despl", PrintScreen:"Impr Pant", Pause:"Pausa"};
+function codeToKeyName(code){
+  if (CODE_NAMES[code]) return CODE_NAMES[code];
+  let m;
+  if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
+  if ((m = /^Digit([0-9])$/.exec(code))) return m[1];
+  if ((m = /^Numpad([0-9])$/.exec(code))) return "Num " + m[1];
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+  return null;
+}
+const MOUSE_NAMES = {0:"LMB", 1:"MMB", 2:"RMB", 3:"Mouse4", 4:"Mouse5"};
+const KEY_LABELS = {...CODE_NAMES,
+  LMB:"Clic izq.", RMB:"Clic der.", MMB:"Clic central", Mouse4:"Ratón 4",
+  Mouse5:"Ratón 5", WheelUp:"Rueda arriba", WheelDown:"Rueda abajo", Ctrl:"Ctrl", Shift:"Mayús",
+  Esc:"Esc", Backtick:"`", Minus:"-", Plus:"=", Comma:",", Period:".",
+  Semicolon:";", Slash:"/", Backslash:"\\", LBracket:"[", RBracket:"]", Quote:"'",
+  Left:"←", Right:"→", Up:"↑", Down:"↓", Return:"Intro"};
+function splitKeys(v){ return (v || "").split(",").map(k => k.trim()).filter(Boolean); }
+function keyCounts(){
+  const counts = {};
+  for (const [key] of CONTROLS.concat(OVERLAY_KEYS))
+    for (const k of splitKeys(binds[key])) counts[k] = (counts[k] || 0) + 1;
+  return counts;
+}
+function keyChips(keys, counts){
+  return keys.length
+    ? keys.map(k => `<span class="keychip${counts[k] > 1 ? " dupe" : ""}" title="${counts[k] > 1 ? "También usada por otra acción" : k}">${KEY_LABELS[k] || k}</span>`).join("")
+    : `<span class="keychip none">sin asignar</span>`;
+}
+function renderOverlayKeys(counts){
+  const table = $("#overlaytable");
+  table.innerHTML = "";
+  for (const [key, label] of OVERLAY_KEYS) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="act">${label}</td><td>${keyChips(splitKeys(binds[key]), counts)}</td>
+      <td class="rowbtns"><button class="smallbtn" data-act="set">Cambiar</button><button class="smallbtn" data-act="reset" title="Predeterminado">↺</button></td>`;
+    tr.querySelector('[data-act="set"]').onclick = () => openCapture(key, label, false, true);
+    tr.querySelector('[data-act="reset"]').onclick = () => { binds[key] = bindDefaults[key]; renderControls(); scheduleSave(); };
+    table.appendChild(tr);
+  }
+}
+function renderControls(){
+  const counts = keyCounts();
+  renderOverlayKeys(counts);
+  const table = $("#ctrltable");
+  table.innerHTML = "";
+  for (const [key, label, pad] of CONTROLS) {
+    const tr = document.createElement("tr");
+    const chips = keyChips(splitKeys(binds[key]), counts);
+    tr.innerHTML = `<td class="act">${label}${pad ? `<span class="pad">${pad}</span>` : ""}</td>
+      <td>${chips}</td>
+      <td class="rowbtns"><button class="smallbtn" data-act="set">Cambiar</button><button class="smallbtn" data-act="add" title="Agregar otra tecla">+</button><button class="smallbtn" data-act="clear" title="Quitar las teclas">✕</button><button class="smallbtn" data-act="reset" title="Predeterminado">↺</button></td>`;
+    tr.querySelector('[data-act="set"]').onclick = () => openCapture(key, label, false);
+    tr.querySelector('[data-act="add"]').onclick = () => openCapture(key, label, true);
+    tr.querySelector('[data-act="clear"]').onclick = () => { binds[key] = ""; renderControls(); scheduleSave(); };
+    tr.querySelector('[data-act="reset"]').onclick = () => { binds[key] = bindDefaults[key]; renderControls(); scheduleSave(); };
+    table.appendChild(tr);
+  }
+}
+let capture = null;
+function openCapture(key, label, add, keyboardOnly){
+  capture = {key, add, keyboardOnly: !!keyboardOnly};
+  $("#capturelead").textContent = keyboardOnly ? "Presiona una tecla"
+    : "Presiona una tecla, haz clic en un botón del mouse aquí o gira la rueda";
+  $("#captureaction").textContent = label;
+  $("#capturemodal").classList.remove("hidden");
+  $("#capturebox").focus();
+}
+function closeCapture(){ capture = null; $("#capturemodal").classList.add("hidden"); }
+function finishCapture(name, fromMouse){
+  if (!capture || !name) return;
+  if (fromMouse && capture.keyboardOnly) return;
+  const keys = capture.add ? splitKeys(binds[capture.key]) : [];
+  if (!keys.includes(name)) keys.push(name);
+  binds[capture.key] = keys.join(",");
+  closeCapture();
+  renderControls();
+  scheduleSave();
+}
+window.addEventListener("keydown", e => {
+  if (!capture) return;
+  e.preventDefault(); e.stopPropagation();
+  finishCapture(codeToKeyName(e.code));
+}, true);
+$("#capturebox").addEventListener("mousedown", e => { e.preventDefault(); finishCapture(MOUSE_NAMES[e.button], true); });
+$("#capturebox").addEventListener("contextmenu", e => e.preventDefault());
+$("#capturebox").addEventListener("wheel", e => { e.preventDefault(); if (e.deltaY) finishCapture(e.deltaY < 0 ? "WheelUp" : "WheelDown", true); }, {passive:false});
+$("#capturecancel").onclick = closeCapture;
+$("#ctrlresetall").onclick = () => {
+  for (const [key] of CONTROLS) binds[key] = bindDefaults[key];
+  renderControls();
+  scheduleSave();
+};
+
+/* ajustes */
+let settingsLoaded = false, saveTimer = null, savePending = false, savingSettings = null;
+let settingsBaseline = {}, settingsRevision = 0, settingsLoadGeneration = 0;
+function updateSharpnessField(){
+  $("#fsrsharpfield").classList.toggle("hidden", $("#s-present_effect").value !== "fsr");
+}
+const COLOR_KEYS = ["color_vibrance", "color_saturation", "color_contrast", "color_brightness"];
+const COLOR_PRESETS = {
+  original: {color_vibrance: 0, color_saturation: 1, color_contrast: 1, color_brightness: 0},
+  vivid: {color_vibrance: 0.35, color_saturation: 1.1, color_contrast: 1.05, color_brightness: 0},
+  punchy: {color_vibrance: 0.5, color_saturation: 1.15, color_contrast: 1.1, color_brightness: 0},
+  soft: {color_vibrance: -0.1, color_saturation: 0.95, color_contrast: 0.95, color_brightness: 0.02},
+};
+function makeSettingsCollapsible(){
+  const tab = document.getElementById("tab-settings");
+  if (!tab) return;
+  let state = {};
+  try { state = JSON.parse(localStorage.getItem("settingsCollapsed") || "{}") || {}; } catch (e) { state = {}; }
+  if (typeof state !== "object" || Array.isArray(state)) state = {};
+  const save = () => { try { localStorage.setItem("settingsCollapsed", JSON.stringify(state)); } catch (e) {} };
+  const holders = [];
+  const foldable = (holder, heading, key) => {
+    heading.setAttribute("role", "button");
+    heading.tabIndex = 0;
+    const set = collapsed => {
+      holder.classList.toggle("collapsed", collapsed);
+      heading.setAttribute("aria-expanded", String(!collapsed));
+      state[key] = collapsed;
+    };
+    set(state[key] !== false);
+    const toggle = () => { set(!holder.classList.contains("collapsed")); save(); };
+    heading.addEventListener("click", toggle);
+    heading.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    });
+    holders.push(set);
+  };
+  tab.querySelectorAll(":scope > .card").forEach(card => {
+    const h2 = card.querySelector(":scope > h2");
+    if (!h2) return;
+    const body = document.createElement("div");
+    body.className = "collapse-body";
+    while (h2.nextSibling) body.appendChild(h2.nextSibling);
+    card.appendChild(body);
+    card.classList.add("collapsible");
+    foldable(card, h2, "card:" + h2.textContent.trim());
+    let subBody = null;
+    for (const el of [...body.children]) {
+      if (el.tagName === "H3") {
+        const sub = document.createElement("div");
+        sub.className = "subsection";
+        subBody = document.createElement("div");
+        subBody.className = "collapse-body";
+        el.before(sub);
+        sub.appendChild(el);
+        sub.appendChild(subBody);
+        foldable(sub, el, "sub:" + el.textContent.trim());
+      } else if (subBody) {
+        subBody.appendChild(el);
+      }
+    }
+  });
+  const all = collapsed => { holders.forEach(set => set(collapsed)); save(); };
+  document.getElementById("settingsexpand").addEventListener("click", () => all(false));
+  document.getElementById("settingscollapse").addEventListener("click", () => all(true));
+}
+makeSettingsCollapsible();
+
+async function loadSettings(){
+  const generation = ++settingsLoadGeneration, revision = settingsRevision;
+  const s = await api.get("/api/settings"); const v = s.values;
+  if (generation !== settingsLoadGeneration || revision !== settingsRevision || savePending || savingSettings) return;
+  $("#s-fullscreen").value = String(v.fullscreen);
+  $("#s-resolution").value = v.resolution || "";
+  $("#s-gpu").value = v.gpu || "";
+  $("#s-render_target_path_vulkan").value = v.render_target_path_vulkan || "native";
+  $("#s-vulkan_device").value = v.vulkan_device || "";
+  $("#s-vsync").checked = v.vsync;
+  $("#s-present_letterbox").checked = v.present_letterbox;
+  $("#s-native_gpu_calls").checked = v.native_gpu_calls !== false;
+  $("#s-resolution_scale").value = String(v.resolution_scale);
+  $("#s-native_rt_original_resolution_targets").value =
+      v.native_rt_original_resolution_targets || "";
+  $("#s-swap_post_effect").value = v.swap_post_effect || "none";
+  $("#s-ink_outlines").value = v.ink_outlines || "original";
+  $("#s-ink_outline_strength").value = v.ink_outline_strength ?? 0.6;
+  savedInkColor = (v.ink_outline_color || "000000").replace(/^#/, "").toUpperCase();
+  $("#s-ink_outline_color").value = savedInkColor;
+  updateInkFields(true);
+  $("#s-eye_shading").value = v.eye_shading || "clean";
+  $("#s-character_tessellation").value =
+      ["off", "low", "medium", "high"].includes(v.character_tessellation)
+          ? v.character_tessellation : "off";
+  updateVulkanGraphicsFields();
+  for (const key of COLOR_KEYS) $(`#s-${key}`).value = v[key] ?? COLOR_PRESETS.original[key];
+  updateColorFields(true);
+  $("#s-present_effect").value = v.present_effect || "bilinear";
+  $("#s-present_fsr_sharpness_reduction").value = String(Number(v.present_fsr_sharpness_reduction));
+  $("#s-anisotropic_override").value = String(v.anisotropic_override);
+  for (const key of ["frame_rate", "menu_frame_rate"]) {
+    const select = $(`#s-${key}`);
+    select.value = String(v[key]);
+    if (select.value !== String(v[key])) {
+      const option = document.createElement("option");
+      option.value = String(v[key]);
+      option.textContent = `${v[key]} FPS`;
+      select.appendChild(option);
+      select.value = String(v[key]);
+    }
+  }
+  $("#s-mnk_mode").checked = v.mnk_mode;
+  $("#s-mnk_sensitivity").value = v.mnk_sensitivity;
+  $("#senslabel").textContent = Number(v.mnk_sensitivity).toFixed(1);
+  $("#s-mnk_invert_y").checked = !!v.mnk_invert_y;
+  for (const [key] of CONTROLS.concat(OVERLAY_KEYS)) { binds[key] = v[key] ?? ""; bindDefaults[key] = (s.defaults || {})[key] ?? ""; }
+  renderControls();
+  $("#s-user_language").value = String(v.user_language);
+  $("#s-mods_language").value = v.mods_language || "";
+  $("#s-subtitles").checked = !!v.subtitles;
+  $("#s-freeroam_coop").checked = v.freeroam_coop !== false;
+  $("#s-audio_mute").checked = v.audio_mute;
+  $("#s-audio_maxqframes").value = String(v.audio_maxqframes);
+  $("#s-audio_dialogue_level").value =
+      ["1", "1.4", "2"].includes(String(v.audio_dialogue_level)) ? String(v.audio_dialogue_level) : "1";
+  updateBanner(v.mnk_mode);
+  updateSharpnessField();
+  syncAllSelectLabels();
+  if (IS_ANDROID) {
+    for (const key of ["touch_size", "touch_opacity", "touch_deadzone", "touch_camera_sensitivity"]) $(`#s-${key}`).value = v[key];
+    for (const key of ["floating_stick", "touch_haptics", "hide_with_controller", "touch_camera_invert_y", "touch_show_editor"]) $(`#s-${key}`).checked = !!v[key];
+    $("#s-touch_scheme").value = ["simple", "gamepad", "off"].includes(v.touch_scheme) ? v.touch_scheme : "simple";
+    updateTouchSchemeHint();
+  }
+  settingsBaseline = settingsValues();
+  settingsLoaded = true;
+}
+loadSettings();
+window.addEventListener("focus", () => {
+  if (settingsLoaded && !savePending && !savingSettings) loadSettings().catch(() => {});
+});
+document.querySelector('nav button[data-tab="settings"]').addEventListener("click", () => {
+  if (settingsLoaded && !savePending && !savingSettings) loadSettings().catch(() => {});
+});
+function settingsValues(){
+  return {
+    fullscreen: $("#s-fullscreen").value === "true",
+    resolution: $("#s-resolution").value,
+    gpu: $("#s-gpu").value,
+    render_target_path_vulkan: $("#s-render_target_path_vulkan").value,
+    vulkan_device: $("#s-vulkan_device").value,
+    vsync: $("#s-vsync").checked,
+    present_letterbox: $("#s-present_letterbox").checked,
+    native_gpu_calls: $("#s-native_gpu_calls").checked,
+    resolution_scale: Number($("#s-resolution_scale").value),
+    native_rt_original_resolution_targets: $("#s-native_rt_original_resolution_targets").value,
+    swap_post_effect: $("#s-swap_post_effect").value,
+    ink_outlines: $("#s-ink_outlines").value,
+    ink_outline_strength: Number($("#s-ink_outline_strength").value),
+    ink_outline_color: inkColorValue(),
+    eye_shading: $("#s-eye_shading").value,
+    character_tessellation: $("#s-character_tessellation").value,
+    ...Object.fromEntries(COLOR_KEYS.map(key => [key, Number($(`#s-${key}`).value)])),
+    present_effect: $("#s-present_effect").value,
+    present_fsr_sharpness_reduction: Number($("#s-present_fsr_sharpness_reduction").value),
+    anisotropic_override: Number($("#s-anisotropic_override").value),
+    frame_rate: Number($("#s-frame_rate").value),
+    menu_frame_rate: Number($("#s-menu_frame_rate").value),
+    mnk_mode: $("#s-mnk_mode").checked,
+    mnk_sensitivity: Number($("#s-mnk_sensitivity").value),
+    mnk_invert_y: $("#s-mnk_invert_y").checked,
+    ...binds,
+    user_language: Number($("#s-user_language").value),
+    mods_language: $("#s-mods_language").value.trim(),
+    subtitles: $("#s-subtitles").checked,
+    freeroam_coop: $("#s-freeroam_coop").checked,
+    audio_mute: $("#s-audio_mute").checked,
+    audio_maxqframes: Number($("#s-audio_maxqframes").value),
+    audio_dialogue_level: Number($("#s-audio_dialogue_level").value),
+    ...(IS_ANDROID ? {
+      touch_size: Number($("#s-touch_size").value),
+      touch_opacity: Number($("#s-touch_opacity").value),
+      touch_deadzone: Number($("#s-touch_deadzone").value),
+      touch_camera_sensitivity: Number($("#s-touch_camera_sensitivity").value),
+      touch_camera_invert_y: $("#s-touch_camera_invert_y").checked,
+      touch_show_editor: $("#s-touch_show_editor").checked,
+      touch_scheme: $("#s-touch_scheme").value,
+      floating_stick: $("#s-floating_stick").checked,
+      touch_haptics: $("#s-touch_haptics").checked,
+      hide_with_controller: $("#s-hide_with_controller").checked,
+    } : {}),
+  };
+}
+async function saveSettings(){
+  if (savingSettings) {
+    const ok = await savingSettings;
+    return ok && savePending ? saveSettings() : ok;
+  }
+  savePending = false;
+  savingSettings = (async () => {
+    try {
+      const current = settingsValues();
+      const values = Object.fromEntries(Object.entries(current).filter(
+        ([key, value]) => value !== settingsBaseline[key]));
+      if (!Object.keys(values).length) return true;
+      const result = await api.post("/api/settings", {values});
+      if (result && result.ok === false) throw new Error(result.msg || "No se pudieron guardar los ajustes");
+      Object.assign(settingsBaseline, values);
+      if ("ink_outline_color" in values) savedInkColor = values.ink_outline_color;
+      updateBanner($("#s-mnk_mode").checked);
+      showToast(lastStatus && lastStatus.running ? "Guardado — reinicia el juego para aplicar" : "Guardado");
+      return true;
+    } catch (e) {
+      savePending = true;
+      showToast(e.message || "No se pudieron guardar los ajustes");
+      return false;
+    }
+  })().finally(() => { savingSettings = null; });
+  return savingSettings;
+}
+function scheduleSave(){
+  if (!settingsLoaded) return;
+  ++settingsRevision;
+  savePending = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettings, 250);
+}
+async function flushSettings(){
+  clearTimeout(saveTimer);
+  if (savingSettings && !await savingSettings) return false;
+  return savePending ? saveSettings() : true;
+}
+document.querySelectorAll("#tab-settings select, #tab-settings input").forEach(el => {
+  if (el.id === "s-ui_theme" || el.id === "s-ui_language") return;
+  el.addEventListener("change", scheduleSave);
+});
+$("#s-mods_language").addEventListener("change", () => {
+  const input = $("#s-mods_language");
+  const valid = !input.value.trim() || /^[a-z]{2,8}(?:[-_][a-z0-9]{1,8}){0,3}$/i.test(input.value.trim());
+  input.setCustomValidity(valid ? "" : "Usa un código de idioma como es o es-419");
+  if (valid) scheduleSave(); else input.reportValidity();
+});
+$("#s-present_effect").addEventListener("change", updateSharpnessField);
+$("#s-touch_scheme").addEventListener("change", updateTouchSchemeHint);
+function updateVulkanGraphicsFields(){
+  const gpu = $("#s-gpu").value;
+  const unavailable = gpu !== "" && gpu !== "vulkan";
+  for (const key of ["character_tessellation", "color_preset", ...COLOR_KEYS]) {
+    const field = $(`#s-${key}`);
+    field.disabled = unavailable;
+    syncSelectLabel(field);
+    if (unavailable) field.closest(".customselect")?.classList.remove("open");
+  }
+}
+$("#s-gpu").addEventListener("change", updateVulkanGraphicsFields);
+let savedInkColor = "000000";
+function inkColorValue(){
+  const preset = $("#s-ink_color_preset").value;
+  const hex = (preset === "custom" ? $("#s-ink_outline_color").value : preset)
+      .trim().replace(/^#/, "").toUpperCase();
+  return /^[0-9A-F]{6}$/.test(hex) ? hex : savedInkColor;
+}
+function updateInkFields(fromLoad){
+  const mode = $("#s-ink_outlines").value;
+  $("#inkstrengthfield").classList.toggle("hidden", mode !== "soft");
+  $("#inkcolorfield").classList.toggle("hidden", mode === "off");
+  $("#inkstrengthlabel").textContent = Number($("#s-ink_outline_strength").value).toFixed(2);
+  if (fromLoad) {
+    const hex = $("#s-ink_outline_color").value;
+    const presets = [...$("#s-ink_color_preset").options].map(o => o.value);
+    $("#s-ink_color_preset").value = presets.includes(hex) ? hex : "custom";
+  }
+  const custom = $("#s-ink_color_preset").value === "custom";
+  $("#s-ink_outline_color").classList.toggle("hidden", !custom);
+  const typed = $("#s-ink_outline_color").value.trim().replace(/^#/, "");
+  const valid = !custom || /^[0-9A-Fa-f]{6}$/.test(typed);
+  $("#inkcolorhint").textContent = valid ? "Cualquier color en formato hexadecimal RRGGBB. Requiere reinicio."
+                                         : "Ingresa seis dígitos hexadecimales, ej. FF8000 (se conserva el color anterior).";
+  $("#inkswatch").style.background = "#" + inkColorValue();
+}
+$("#s-ink_outlines").addEventListener("change", () => updateInkFields(false));
+$("#s-ink_color_preset").addEventListener("change", () => updateInkFields(false));
+$("#s-ink_outline_strength").addEventListener("input", () => updateInkFields(false));
+$("#s-ink_outline_color").addEventListener("input", () => {
+  updateInkFields(false);
+  if (/^#?[0-9A-Fa-f]{6}$/.test($("#s-ink_outline_color").value.trim())) scheduleSave();
+});
+function updateColorFields(fromLoad){
+  if (fromLoad) {
+    const current = Object.fromEntries(COLOR_KEYS.map(key => [key, Number($(`#s-${key}`).value)]));
+    const match = Object.entries(COLOR_PRESETS).find(([, preset]) =>
+        COLOR_KEYS.every(key => Math.abs(preset[key] - current[key]) < 1e-6));
+    $("#s-color_preset").value = match ? match[0] : "custom";
+  }
+  const custom = $("#s-color_preset").value === "custom";
+  document.querySelectorAll(".colorfield").forEach(el => el.classList.toggle("hidden", !custom));
+  for (const key of COLOR_KEYS) {
+    $(`#${key}_label`).textContent = Number($(`#s-${key}`).value).toFixed(2);
+  }
+}
+$("#s-color_preset").addEventListener("change", () => {
+  const preset = COLOR_PRESETS[$("#s-color_preset").value];
+  if (preset) for (const key of COLOR_KEYS) $(`#s-${key}`).value = preset[key];
+  updateColorFields(false);
+});
+for (const key of COLOR_KEYS) {
+  $(`#s-${key}`).addEventListener("input", () => updateColorFields(false));
+}
+$("#s-mnk_sensitivity").addEventListener("input", e => {
+  $("#senslabel").textContent = Number(e.target.value).toFixed(1);
+});
+$("#s-ui_theme").addEventListener("change", e => saveTheme(e.target.value));
+$("#edittouchlayout").onclick = async () => {
+  if (!await flushSettings()) return;
+  const result = await api.post("/api/edit-touch-layout");
+  if (!result.ok) showToast(result.msg || "No se pudo abrir el editor de controles.");
+};
+</script>
+<script src="/launcher-language.js"></script>
+
+</body>
+</html>

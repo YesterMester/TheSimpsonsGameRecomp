@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check launcher patches on synthetic game files, without an installed game."""
 
+import ctypes
 import importlib.util
 import io
 import json
@@ -103,6 +104,59 @@ class LauncherPatches(unittest.TestCase):
                 mock.patch.dict(self.app.os.environ, {"PATH": "original"}):
             self.assertTrue(self.app.extractor_environment()["PATH"].startswith(str(runtime)))
             self.assertEqual(self.app.external_environment()["PATH"], "original")
+
+    def test_experimental_renderer_requires_the_matching_revision_and_isolates_progress(self):
+        root = self.app.GAMEDATA
+        (root / "default.xex").touch()
+        (root / "movies").mkdir()
+        user_data = root / "progress"
+        user_data.mkdir()
+
+        for platform, executable, library, gpu in (
+            ("Windows", "simpsons.exe", "rexruntimerd.dll", "d3d12"),
+            ("Linux", "simpsons", "librexruntimerd.so", "vulkan"),
+        ):
+            with self.subTest(platform=platform), ExitStack() as stack:
+                renderer = root / platform / "experimental-renderer"
+                renderer.mkdir(parents=True)
+                binary = renderer / executable
+                binary.touch()
+                revision = renderer / "revision.txt"
+                revision.write_text(self.app.EXPERIMENTAL_RENDERER_REVISION, encoding="ascii")
+                for name, value in {
+                    "PLAT": platform, "USER_DATA": user_data,
+                    "EXPERIMENTAL_RENDERER_DIR": renderer, "EXPERIMENTAL_RENDERER_BIN": binary,
+                    "game_proc": None, "last_game_experimental": False,
+                }.items():
+                    stack.enter_context(mock.patch.object(self.app, name, value))
+                stack.enter_context(mock.patch.object(self.app, "game_running_pids", return_value=[]))
+                stack.enter_context(mock.patch.object(self.app, "external_environment", return_value={}))
+                stack.enter_context(mock.patch.object(ctypes, "WinDLL", create=True))
+                start = stack.enter_context(mock.patch.object(self.app.subprocess, "Popen"))
+                watcher = stack.enter_context(mock.patch.object(self.app.threading, "Thread"))
+                repair = stack.enter_context(mock.patch.object(self.app, "repair_saves"))
+                settings = stack.enter_context(mock.patch.object(self.app, "write_settings"))
+
+                self.assertFalse(self.app.launch_game(experimental_renderer=True)[0])
+                (renderer / library).touch()
+                revision.write_text("wrong-revision", encoding="ascii")
+                self.assertFalse(self.app.launch_game(experimental_renderer=True)[0])
+                start.assert_not_called()
+
+                revision.write_text(self.app.EXPERIMENTAL_RENDERER_REVISION, encoding="ascii")
+                self.assertTrue(self.app.launch_game(experimental_renderer=True)[0])
+                start.assert_called_once()
+                self.assertEqual(start.call_args.args[0], [
+                    str(binary), "--game_data_root", str(root), "--user_data_root",
+                    str(root / "progress-experimental-renderer"), "--mods_disabled=true",
+                    "--native_guest_renderer=true", f"--gpu={gpu}",
+                ])
+                self.assertEqual(start.call_args.kwargs["cwd"], renderer)
+                if platform == "Linux":
+                    self.assertEqual(start.call_args.kwargs["env"]["LD_LIBRARY_PATH"], str(renderer))
+                self.assertEqual(watcher.call_args.kwargs["args"], (start.return_value, None, True))
+                repair.assert_not_called()
+                settings.assert_not_called()
 
     # The Linux bundle's library paths only; Windows also upper-cases
     # environment names, so the forced-Linux comparison cannot hold there.

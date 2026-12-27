@@ -4,9 +4,8 @@ A native port of *The Simpsons Game* (Xbox 360, 2007) for Linux, Steam Deck, Win
 macOS (Apple Silicon / Metal), with an Android ARM64 development preview, made by statically
 recompiling the original game code.
 
-The game's PowerPC executable is translated ahead of time into C++ and compiled for x86-64 or
-Android ARM64, so the
-game's own code runs directly on your CPU rather than inside an emulator. Underneath it, the
+The game's PowerPC executable is translated ahead of time into C++ for x86-64 on Linux and
+Windows and ARM64 on Android and macOS. The result runs directly on your CPU. Underneath it, the
 ReXGlue runtime, which is derived from the Xenia project, provides the Xbox 360 kernel, audio, input
 and graphics layers, with Vulkan on Linux and Android, and Vulkan, Direct3D 12 or an experimental
 Direct3D 11 renderer on Windows. Native graphics resources and API conversion are tracked
@@ -55,16 +54,16 @@ translation tools. The debug menu also has experimental scene and character tool
 possession and full character ragdolls are unfinished. The
 [character-tool notes](simpsons/re/native_ragdolls.md) describe what those tools do today.
 
-**0.0.7.2** adds widescreen, a field of view setting, SMAA, sharper story videos, outline and
-lighting controls, a photo mode with filters and a camera deadzone setting. It fixes the
-PlayStation button symbols, audio pops, resolution settings that did not stick and update checks
-that failed with a certificate error, and makes the game's culling native. The
-[release notes](.github/release-notes.md) list everything.
+**0.0.7.2** adds an Apple Silicon app, a Spanish launcher, widescreen, field of view controls,
+SMAA, sharper story videos, outline and lighting controls, photo filters, and a camera deadzone
+setting. It makes three culling routines native and fixes PlayStation prompts, audio pops,
+resolution settings, and certificate errors during update checks.
+See the [release notes](.github/release-notes.md).
 
 ## Features
 
-- Recompiled game code runs directly on x86-64, with an ARM64 build for Android.
-  Desktop downloads include a NoAVX2 variant for older CPUs.
+- Recompiled game code runs directly on x86-64, with ARM64 builds for Android and Apple Silicon.
+  The Windows and Linux downloads include a NoAVX2 variant for older CPUs.
 - Vulkan on Linux and Windows, Direct3D 12 on Windows, and an experimental Direct3D 11 backend
   for Windows 10/11. Android uses Vulkan with device-dependent shader preparation.
 - Native vertex and index buffers, texture uploads, render targets, colour/depth/stencil
@@ -88,8 +87,9 @@ that failed with a certificate error, and makes the game's culling native. The
 - Render scaling, texture filtering, FXAA and SMAA anti-aliasing, CAS sharpening, FSR1 image
   scaling and FSR1 upscaling of the story videos. Free camera,
   photo mode, zoom, HUD hiding, ink-outline controls and cleaner character eyes are included.
-  Character tessellation is an optional Vulkan feature; the other graphics options draw the
-  same image on Vulkan, Direct3D 12 and Direct3D 11.
+  Character tessellation is an optional Vulkan feature. Vulkan also has a preview of FSR 2
+  for the 3D scene, disabled by default. Set `temporal_upscaling = "fsr2"` in
+  `simpsons.toml` to try it.
 - Native audio scheduling, mixer/decoder lifetime fixes and improved recovery under CPU load.
   Android folds centre-channel dialogue into stereo for phone speakers and headphones.
 - Original save slots and checkpoints, local backups and all 44 Xbox 360 achievements,
@@ -210,9 +210,9 @@ drivers, Android devices and the remaining creator acceptance projects need sepa
   45410809) is the main target. The European release also boots and plays but has seen less
   testing.
 - About 5 GB of free disk space for the installed game data.
-- A 64-bit x86 CPU. The standard download needs AVX2 (Intel Haswell, AMD Excavator or Zen, or
-  newer). For an older x86-64 CPU with SSE4.2, use the package ending in `-NoAVX2`.
-  The Mac app requires Apple Silicon and macOS 14 or newer.
+- On Windows and Linux, the standard download needs an x86-64-v3 CPU (Intel Haswell or AMD
+  Excavator and newer, including AVX2). The `-NoAVX2` package needs x86-64-v2, which includes
+  SSE4.2 and POPCNT. The Mac app requires Apple Silicon and macOS 14 or newer.
 - A GPU with a current Vulkan driver (Linux) or Direct3D 12 driver (Windows). The experimental
   Direct3D 11 renderer needs feature level 11.0 or newer.
 - A controller is recommended.
@@ -676,8 +676,9 @@ renderer, as the release builds do. Without PySide6 the launcher opens in your w
 
 ### macOS (Apple Silicon / Metal)
 
-Requirements: Apple Silicon Mac (ARM64), Xcode Command Line Tools (`AppleClang >= 16`), CMake 3.25
-or newer, Ninja, and Homebrew `vulkan-loader` + `molten-vk`.
+Building from source requires an Apple Silicon Mac with Xcode 26, CMake 3.25 or newer,
+Ninja, and Homebrew `vulkan-loader` and `molten-vk`. The release uses Xcode 26.3 and
+targets macOS 14.
 
 ```sh
 brew install cmake ninja vulkan-loader molten-vk
@@ -685,7 +686,8 @@ brew install cmake ninja vulkan-loader molten-vk
 git clone https://github.com/YesterMester/TheSimpsonsGameRecomp.git
 cd TheSimpsonsGameRecomp/simpsons
 cmake --preset mac-arm64-relwithdebinfo \
-      -DREXSDK_DIR="$PWD/../tools/rexglue-sdk"
+      -DREXSDK_DIR="$PWD/../tools/rexglue-sdk" \
+      -DREXGLUE_ENABLE_TRACY=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 cmake --build --preset mac-arm64-relwithdebinfo --target simpsons -j 6
 cd ..
 

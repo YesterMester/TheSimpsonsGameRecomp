@@ -1,5 +1,4 @@
-You need your own copy of The Simpsons Game for Xbox 360. No game content is included; the
-launcher installs the game from your own ISO.
+The launcher installs The Simpsons Game from your own Xbox 360 ISO.
 
 Discord: https://discord.gg/Heag4zPJbx
 
@@ -9,12 +8,12 @@ Discord: https://discord.gg/Heag4zPJbx
 - **Spanish launcher** in Windows, Linux and Android settings. The game has its own language settings. ([#77](https://github.com/YesterMester/TheSimpsonsGameRecomp/pull/77))
 - **Experimental native renderer** from matas234. When the matching optional Windows or Linux archive is installed, enable it on **Play**. The launcher warns about differences in shadows, particles and the HUD. It uses its own saves and settings and skips installed mods.
 - **Modkit and asset browsing.** Search and filter the catalog by scene, name, type and ID. The editor can inspect extracted assets and preview supported models. The in-game browser filters loaded objects, spawnable assets, NPCs and loose files. The bundled ragdoll mod has Spanish catalog text.
-
-- **Widescreen** ([#40](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/40)). The game can render at the shape of your screen, 16:10 on the Steam Deck and wider on ultrawide monitors, with a wider view instead of black bars. The HUD follows the screen's edges; menus keep their 16:9 shape. Off by default.
-- **Display fit and visual presets.** Choose an output aspect ratio or use the display default. The Mac launcher and in-game settings offer Simpsons Cartoon and Original presets.
+- **Widescreen** ([#40](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/40)). The game can render at the shape of your screen, 16:10 on the Steam Deck and wider on ultrawide monitors, with a wider view instead of black bars. The HUD follows the screen's edges. Menus keep their 16:9 shape, with mouse and touch input aligned to the menu. Split-screen cameras keep their framing. Off by default.
+- **Display fit and visual presets.** Choose an output aspect ratio or use the display default. The Mac launcher and in-game settings offer Simpsons Cartoon and Original presets. Adjust saturation, vibrance, contrast and brightness in the game's Colour settings.
 - **Field of view** for the gameplay camera, from 80% to 150%.
 - **SMAA** anti-aliasing. It smooths only along edges, so ink lines and text stay sharper than with FXAA.
 - **Sharper story videos.** Optional FSR 1 upscaling at a render scale of 2× or more.
+- **FSR 2 preview on Vulkan.** Temporal anti-aliasing and upscaling for the 3D scene, with the HUD composited separately. Disabled by default. It is available through `temporal_upscaling` in `simpsons.toml`.
 - **Outline width and lighting sliders** for the ink lines, character shadows, rim light and scene light.
 - **Photo mode** saves a picture at the full render resolution (F10, or D-pad down) and has six filters.
 - **Camera deadzone** ([#68](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/68)). One setting for both axes of the right stick. The default keeps the original behaviour.
@@ -24,12 +23,12 @@ Graphics and camera controls are available in the desktop launcher and the in-ga
 
 ### Fixes
 
-- **Security.** Fixed bounds and integer-sizing issues in media parsing and other native code. The desktop launcher validates local requests and serves approved artwork and font files. The Android updater validates version fields, restricts update downloads to the project’s GitHub release assets and checks signed updates. The Windows and Linux launchers continue to verify update certificates.
-- **Windows packaging.** The x64 and NoAVX2 builds use a pinned compiler and Windows image, check required runtime files, and ship the Direct3D 11 compatibility backend alongside Direct3D 12 and Vulkan.
+- **Security.** Fixed bounds and integer-sizing issues in media parsing and other native code. The desktop launcher validates local requests, restricts its file browser to approved locations and serves approved artwork and fonts. The Android updater validates version fields, restricts update downloads to the project’s GitHub release assets and checks signed updates. The Windows and Linux launchers continue to verify update certificates.
+- **Windows packaging.** The x64 and NoAVX2 builds use a pinned compiler and Windows image, check required runtime files, and ship Direct3D 11 alongside Direct3D 12 and Vulkan. Both packages now test the native launcher window, the local Play page and ISO extraction during the build.
 - **Android.** The release keeps the existing signing identity and verifies 16 KB alignment in the package. Gameplay currently requires a 4 KB memory-page kernel. Vulkan pipeline and display changes also apply to the Android preview where supported.
-- **Black streaks and missing surfaces on some NVIDIA cards**, such as the start line in Around the World in 80 Bites ([#46](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/46)) and the lava in Big Super Happy Fun Fun Game ([#55](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/55)). Painted markings on the ground, such as the runway lines in Medal of Homer, also stay in place at a distance. Tested with recorded frames, not on a GTX 10 card, so please report back if you have one.
+- **Black streaks and missing surfaces on some NVIDIA cards**, such as the start line in Around the World in 80 Bites ([#46](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/46)) and the lava in Big Super Happy Fun Fun Game ([#55](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/55)). Painted markings on the ground, such as the runway lines in Medal of Homer, also stay in place at a distance. The fix was checked with recorded frames. GTX 10-series hardware testing is pending.
 - **Controllers.** Pushing a stick smoothly always counts, and touching the mouse or keyboard no longer lets go of a held stick or trigger ([#44](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/44), [#51](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/51)).
-- **Blurry outlines at high resolutions** ([#63](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/63)). The grey blur around the ink lines, including the eyes, no longer grows with the render scale. Sharp outlines can be turned off; 1× looks the same as before.
+- **Blurry outlines at high resolutions** ([#63](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/63)). The grey blur around the ink lines, including the eyes, no longer grows with the render scale. Sharp outlines can be turned off. Rendering at 1× keeps the previous appearance.
 - **PlayStation button symbols** that showed as blank circles are drawn again, with smoother edges ([#62](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/62), [#64](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/64)). MatasValiunas found the cause.
 - **Audio pops.** Playback waits for a small reserve before it starts, and fades in and out of a gap instead of cutting.
 - **Resolution settings that did not stick** ([#67](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/67)). A new render scale replaces old per-axis values, the game accounts for Windows display scaling, and the launcher saves its settings file in one step so it can't be left half written.
@@ -52,9 +51,9 @@ Graphics and camera controls are available in the desktop launcher and the in-ga
 ### Known issues
 
 - The Windows renderer has automated Direct3D 11 checks using the Windows software device. Physical Windows GPU, driver, and display-scaling coverage is still limited.
-- One player's game closed on the ice part of Big Super Happy Fun Fun Game with 0.0.6.5 ([#55](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/55)). The cause isn't known yet; if it happens again, a support bundle now shows where.
+- One player's game closed on the ice part of Big Super Happy Fun Fun Game with 0.0.6.5 ([#55](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/55)). The cause is still open. A support bundle now includes crash locations.
 - Widescreen has only been checked in part of the campaign, on Linux.
-- Above 30 FPS some scripted moments can still misbehave; switch to 30 if one does.
+- Some scripted moments still require 30 FPS to progress.
 - The Windows programs are not code-signed. Defender or Smart App Control can warn about them or block them ([#52](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/52)).
 - The debug menu's ragdoll test can freeze the game when the other family member touches the fallen body.
 - Android is a preview and has only been tried on a few devices.
@@ -63,5 +62,5 @@ Graphics and camera controls are available in the desktop launcher and the in-ga
 
 - **MatasValiunas** for the PlayStation symbols and **matas234** for the native renderer and timing work.
 - **sobhanhadikhah** for the Apple Silicon port and SwiftUI launcher and **Joakim31** for the Spanish launcher.
-- **Simon W. Jackson** for the ARM64 link fix ([#71](https://github.com/YesterMester/TheSimpsonsGameRecomp/pull/71)).
+- **Simon W. Jackson** for RecompLauncher integration and the ARM64 link fix ([#71](https://github.com/YesterMester/TheSimpsonsGameRecomp/pull/71)).
 - Everyone who reported these problems. The full list is in the [credits](https://github.com/YesterMester/TheSimpsonsGameRecomp#credits).

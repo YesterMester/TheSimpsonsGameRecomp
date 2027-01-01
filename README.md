@@ -394,6 +394,10 @@ The Xbox 360's video memory limits the picture's size, so very wide (or tall) sc
 slightly fewer lines than 720 (a 20:9 phone renders 1520×680, a 21:9 monitor 1568×656); the
 render resolution setting scales it as usual. It is off by default and requires a restart.
 
+**Picture shape.** Without widescreen, the picture keeps its 16:9 shape, with black bars where the
+screen's is different. **Picture shape** (launcher: Display; in game: Options > Recomp settings >
+Display > Aspect ratio) can stretch it to the screen or show it as 16:9, 16:10, 21:9 or 4:3.
+
 **Steam Deck frame rates (0.0.7.0).** Measured on a Steam Deck LCD with the Linux package's
 default settings, except the frame rate (also in menus) unlocked and V-sync off, in a 1280×720
 window in Desktop Mode, with the test tools' per-frame log and GPU telemetry on. Each row

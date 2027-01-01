@@ -8,6 +8,7 @@ import json
 import os
 from contextlib import ExitStack
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -332,6 +333,22 @@ class LauncherPatches(unittest.TestCase):
             self.assertFalse(self.app.patch_skip_intro(enable)[0])
             self.assertEqual(enabled.read_bytes(), b"active copy")
             self.assertEqual(disabled.read_bytes(), b"disabled copy")
+
+    def test_launcher_languages_offer_the_same_settings(self):
+        root = Path(__file__).resolve().parents[2]
+        pages = [(root / "launcher/ui" / name).read_text(encoding="utf-8")
+                 for name in ("index.html", "index-es.html")]
+        ids = [set(re.findall(r'id="([^"]+)"', page)) for page in pages]
+        self.assertEqual(ids[0], ids[1])
+        choices = [{name: re.findall(r'value="([^"]*)"', body) for name, body in
+                    re.findall(r'<select[^>]*id="([^"]+)"[^>]*>(.*?)</select>', page, re.S)}
+                   for page in pages]
+        self.assertEqual(choices[0], choices[1])
+        menu = (root / "simpsons/src/game_menu.cpp").read_text(encoding="utf-8")
+        for name in ("present_aspect_ratio", "swap_post_effect"):
+            listed = re.search(r'"%s",\s*"([^"]+)"' % name, menu).group(1)
+            self.assertEqual({item.split("|")[0] for item in listed.split(";")},
+                             set(choices[0]["s-" + name]), name)
 
     def test_saved_settings_keep_native_paths_and_visual_choices(self):
         self.app.GAME_TOML = self.app.GAMEDATA / "simpsons.toml"

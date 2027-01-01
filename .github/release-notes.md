@@ -9,7 +9,8 @@ Discord: https://discord.gg/Heag4zPJbx
 - **Experimental native renderer** from matas234. When the matching optional Windows or Linux archive is installed, enable it on **Play**. The launcher warns about differences in shadows, particles and the HUD. It uses its own saves and settings and skips installed mods.
 - **Modkit and asset browsing.** Search and filter the catalog by scene, name, type and ID. The editor can inspect extracted assets and preview supported models. The in-game browser filters loaded objects, spawnable assets, NPCs and loose files. The bundled ragdoll mod has Spanish catalog text.
 - **Widescreen** ([#40](https://github.com/YesterMester/TheSimpsonsGameRecomp/issues/40)). The game can render at the shape of your screen, 16:10 on the Steam Deck and wider on ultrawide monitors, with a wider view instead of black bars. The HUD follows the screen's edges. Menus keep their 16:9 shape, with mouse and touch input aligned to the menu. Split-screen cameras keep their framing. Off by default.
-- **Display fit and visual presets.** Choose an output aspect ratio or use the display default. The Mac launcher and in-game settings offer Simpsons Cartoon and Original presets. Adjust saturation, vibrance, contrast and brightness in the game's Colour settings.
+- **Picture shape and visual presets.** The picture keeps the game's shape by default. You can stretch it to the screen, or pick 16:9, 16:10, 21:9 or 4:3. The launchers and the in-game settings offer a Simpsons Cartoon look, and the Colour settings adjust saturation, vibrance, contrast and brightness.
+- **In-game options** to skip the intro logo videos, turn the debug menu's cheats on and exit the game.
 - **Field of view** for the gameplay camera, from 80% to 150%.
 - **SMAA** anti-aliasing. It smooths only along edges, so ink lines and text stay sharper than with FXAA.
 - **Sharper story videos.** Optional FSR 1 upscaling at a render scale of 2× or more.

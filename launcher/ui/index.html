@@ -565,6 +565,19 @@
           <div class="hint">How much of the world the gameplay camera shows. 100% is the
             original; higher shows more around the characters. Split screen keeps its own.</div>
         </div>
+        <div class="field">
+          <label>Picture shape</label>
+          <select id="s-present_aspect_ratio">
+            <option value="auto">Automatic</option>
+            <option value="fill">Stretch to the screen</option>
+            <option value="16:9">16:9</option>
+            <option value="16:10">16:10</option>
+            <option value="21:9">21:9</option>
+            <option value="4:3">4:3</option>
+          </select>
+          <div class="hint">Automatic keeps the game's shape, with black bars where the screen's is
+            different. Turn on Widescreen for a wider view without bars.</div>
+        </div>
         <div class="field" style="display:flex; flex-direction:column; gap:14px; justify-content:center">
           <label class="switch"><input type="checkbox" id="s-vsync"> VSync</label>
           <label class="switch"><input type="checkbox" id="s-widescreen"> Widescreen (fill the screen with a wider view)</label>
@@ -728,6 +741,7 @@
           <label>Look</label>
           <select id="s-color_preset">
             <option value="original">Original</option>
+            <option value="cartoon">Simpsons Cartoon</option>
             <option value="vivid">Vivid</option>
             <option value="punchy">Punchy</option>
             <option value="soft">Soft</option>
@@ -743,7 +757,7 @@
         </div>
         <div class="field colorfield">
           <label>Saturation: <span id="color_saturation_label">1.00</span></label>
-          <input type="range" id="s-color_saturation" min="0" max="2" step="0.05" value="1">
+          <input type="range" id="s-color_saturation" min="0" max="2" step="0.01" value="1">
         </div>
         <div class="field colorfield">
           <label>Contrast: <span id="color_contrast_label">1.00</span></label>
@@ -2119,6 +2133,7 @@ const COLOR_KEYS = ["color_vibrance", "color_saturation", "color_contrast", "col
 const LIGHT_KEYS = ["light_shadow_strength", "light_rim", "light_scene"];
 const COLOR_PRESETS = {
   original: {color_vibrance: 0, color_saturation: 1, color_contrast: 1, color_brightness: 0},
+  cartoon: {color_vibrance: 0.3, color_saturation: 1.28, color_contrast: 1.08, color_brightness: 0.02},
   vivid: {color_vibrance: 0.35, color_saturation: 1.1, color_contrast: 1.05, color_brightness: 0},
   punchy: {color_vibrance: 0.5, color_saturation: 1.15, color_contrast: 1.1, color_brightness: 0},
   soft: {color_vibrance: -0.1, color_saturation: 0.95, color_contrast: 0.95, color_brightness: 0.02},
@@ -2195,6 +2210,7 @@ async function loadSettings(){
   $("#s-field_of_view").value = v.field_of_view ?? 1;
   $("#fovlabel").textContent = Math.round(Number($("#s-field_of_view").value) * 100) + "%";
   $("#s-present_letterbox").checked = v.present_letterbox;
+  $("#s-present_aspect_ratio").value = v.present_aspect_ratio || "auto";
   $("#s-native_gpu_calls").checked = v.native_gpu_calls !== false;
   $("#s-resolution_scale").value = String(v.resolution_scale);
   $("#s-native_rt_original_resolution_targets").value =
@@ -2290,6 +2306,7 @@ function settingsValues(){
     widescreen: $("#s-widescreen").checked,
     field_of_view: Number($("#s-field_of_view").value),
     present_letterbox: $("#s-present_letterbox").checked,
+    present_aspect_ratio: $("#s-present_aspect_ratio").value,
     native_gpu_calls: $("#s-native_gpu_calls").checked,
     resolution_scale: Number($("#s-resolution_scale").value),
     native_rt_original_resolution_targets: $("#s-native_rt_original_resolution_targets").value,
@@ -2305,6 +2322,7 @@ function settingsValues(){
     ink_outline_color: inkColorValue(),
     eye_shading: $("#s-eye_shading").value,
     character_tessellation: $("#s-character_tessellation").value,
+    visual_style: $("#s-color_preset").value === "cartoon" ? "cartoon" : "original",
     ...Object.fromEntries(COLOR_KEYS.map(key => [key, Number($(`#s-${key}`).value)])),
     present_effect: $("#s-present_effect").value,
     present_fsr_sharpness_reduction: Number($("#s-present_fsr_sharpness_reduction").value),

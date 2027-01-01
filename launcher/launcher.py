@@ -347,6 +347,9 @@ SETTINGS_SCHEMA = {
     # chosen once at swapchain creation - hence the restart flag.
     "vsync": ("bool", True, True),
     "present_letterbox": ("bool", True, False),
+    # Shape of the picture on screen: "auto" keeps the one the game drew,
+    # "fill" stretches it, or 16:9, 16:10, 21:9, 4:3.
+    "present_aspect_ratio": ("str", "auto", False),
     # Widescreen (simpsons/src/widescreen.cpp): the game renders at the
     # window's shape (16:10 on the Steam Deck, wider on phones and ultrawide
     # monitors) with a wider view; the HUD follows the screen and the menus
@@ -406,6 +409,8 @@ SETTINGS_SCHEMA = {
     "color_saturation": ("float", 1.0, True),
     "color_contrast": ("float", 1.0, True),
     "color_brightness": ("float", 0.0, True),
+    # The look the in-game menu shows as chosen.
+    "visual_style": ("str", "original", True),
     # Frame rate in levels (0 = unlimited) and in menus (30 as made, 0 = the
     # same as in levels); simpsons/src/frame_pacing.cpp.
     "frame_rate": ("int", 60, True),

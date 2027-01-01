@@ -43,7 +43,9 @@
 REXCVAR_DEFINE_BOOL(in_game_settings, true, "Game", "Recomp settings and player assignment in Options")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
-REXCVAR_DEFINE_STRING(visual_style, "cartoon", "GPU",
+// The preset chosen last. The settings it stands for are saved on their own, so
+// this has to start as the look those have by default.
+REXCVAR_DEFINE_STRING(visual_style, "original", "GPU",
                       "Visual style preset: cartoon (Simpsons TV show cel-shaded look) or original");
 
 REX_EXTERN(__imp__sub_823A4890);
@@ -708,19 +710,6 @@ class GameMenu final : public rex::ui::WindowInputListener {
         }
         break;
       case Page::kPC:
-        Select("Frame rate", "frame_rate",
-               "30|30 FPS;60|60 FPS;90|90 FPS;120|120 FPS;144|144 FPS;165|165 FPS;240|240 FPS;0|Unlimited",
-               Apply::kGame);
-        Select("Resolution", "resolution",
-               "|720p (Default);720p|1280x720 (720p);1080p|1920x1080 (1080p);1440p|2560x1440 (1440p);4k|3840x2160 (4K)",
-               Apply::kRestart);
-        Select("Render resolution", "resolution_scale",
-               "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
-        Select("Aspect ratio", "present_aspect_ratio",
-               "auto|Auto (Monitor);fill|Fit to Screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
-               Apply::kPresenter);
-        Select("Visual style", "visual_style",
-               "cartoon|Simpsons Cartoon;original|Original", Apply::kRestart);
         Link("Graphics", Page::kGraphics);
         Link("Display", Page::kDisplay);
         Link("Sound", Page::kAudio);
@@ -729,8 +718,6 @@ class GameMenu final : public rex::ui::WindowInputListener {
 #endif
         Link("Players", Page::kPlayers);
         Toggle("Cheats", "cheats", Apply::kGame);
-        ScreenLink("Debug menu", game_ui::Screen::kDebugMenu);
-        rows_.push_back(Row{.label = "Exit application", .action = Action::kExit});
         break;
       case Page::kSaves:
         break;
@@ -764,7 +751,7 @@ class GameMenu final : public rex::ui::WindowInputListener {
 #if !REX_PLATFORM_ANDROID
         Toggle("Fullscreen", "fullscreen", Apply::kWindow);
         Select("Aspect ratio", "present_aspect_ratio",
-               "auto|Auto (Monitor);fill|Fit to Screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
+               "auto|Automatic;fill|Stretch to screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
                Apply::kPresenter);
         Select("Resolution", "resolution",
                "|720p (Default);720p|1280x720 (720p);1080p|1920x1080 (1080p);1440p|2560x1440 (1440p);4k|3840x2160 (4K)",

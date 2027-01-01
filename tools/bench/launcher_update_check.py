@@ -411,6 +411,16 @@ class SettingsFile(unittest.TestCase):
             self.assertEqual(app.browse("Z:\\Discs\\..\\.."), "Z:\\")
             self.assertEqual(app.browse("\\\\other\\share"), str(roots[0]))
 
+    def test_support_bundle_keeps_both_ends_of_a_long_log(self):
+        launcher = load(ROOT / "launcher/launcher.py", "log_ends_launcher")
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "simpsons_001.log"
+            log.write_text("".join(f"line {n}\n" for n in range(50)))
+            self.assertEqual(launcher._log_ends(log), [f"line {n}" for n in range(50)])
+            log.write_text("".join(f"line {n}\n" for n in range(90000)))
+            kept = launcher._log_ends(log)
+            self.assertEqual((kept[0], kept[-1], len(kept)), ("line 0", "line 89999", 1301))
+
     def test_legacy_webengine_respects_flags(self):
         app = self.app
         app.PLAT = "Windows"

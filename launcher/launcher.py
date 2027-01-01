@@ -2184,6 +2184,19 @@ def _tail_file(path, n, max_bytes=131072):
         return []
 
 
+def _log_ends(path):
+    """The start of a game log, which names the devices in use, and its end."""
+    try:
+        with open(path, "rb") as f:
+            start = f.read(1 << 16).decode("utf-8", "replace").splitlines()[:300]
+    except OSError:
+        return []
+    end = _tail_file(path, 1000, 1 << 20)
+    if path.stat().st_size <= 1 << 16 and len(end) < 1000:
+        return end  # short enough to be whole
+    return start + ["[...]"] + end
+
+
 def _gpu_perf_device():
     """sysfs perf node of the first GPU exposing amdgpu's busy% (Steam Deck
     and most AMD cards). None elsewhere -- sampling degrades gracefully."""
@@ -2542,8 +2555,7 @@ def create_support_bundle():
             engine_logs = sorted((BUILD_DIR / "logs").glob("simpsons_*.log"),
                                  key=lambda p: p.stat().st_mtime, reverse=True)[:2]
             for elog in engine_logs:
-                z.writestr(f"engine-logs/{elog.name}",
-                           "\n".join(_tail_file(elog, 1000, 1 << 20)) + "\n")
+                z.writestr(f"engine-logs/{elog.name}", "\n".join(_log_ends(elog)) + "\n")
             # Where the game crashed (tools/rexglue-sdk/src/core/crash_report.cpp).
             for crash in sorted((BUILD_DIR / "logs").glob("crash-*.txt"), reverse=True)[:3]:
                 z.write(crash, f"engine-logs/{crash.name}")

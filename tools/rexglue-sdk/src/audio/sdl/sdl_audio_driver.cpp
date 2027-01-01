@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 #include <rex/assert.h>
 #include <rex/audio/conversion.h>
@@ -50,6 +51,27 @@ REXCVAR_DEFINE_BOOL(audio_log_underruns, false, "Audio",
 
 namespace rex::audio::sdl {
 
+namespace {
+
+// Tried in this order until one opens an output.
+constexpr const char* kOutputDrivers[] = {
+    // SDL's own choice. On Linux only this one checks that PipeWire plays the
+    // sound: next to PulseAudio it often runs for screen sharing alone, and
+    // asked for by name it starts without a single output (#82).
+    "",
+#if REX_PLATFORM_GNU_LINUX
+    "pulseaudio",
+    "pipewire",
+    "alsa",
+#endif
+    // No output at all (none connected, or a TV or receiver that is off).
+    // Something has to take the game's frames in real time, or the game hangs
+    // at startup.
+    "dummy",
+};
+
+}  // namespace
+
 SDLAudioDriver::SDLAudioDriver(memory::Memory* memory, rex::thread::Semaphore* semaphore)
     : AudioDriver(memory), semaphore_(semaphore) {}
 
@@ -80,39 +102,8 @@ bool SDLAudioDriver::Initialize(size_t queue_capacity) {
   SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "256");
 #endif
 
-#if REX_PLATFORM_GNU_LINUX
-  // HAND PATCH: SDL's default audio driver auto-probe can land on "jack"
-  // before ever trying pipewire/pulseaudio, and if no real JACK server is
-  // reachable (common -- SteamOS runs PipeWire, whose JACK-compatibility
-  // shim isn't always present/started, especially inside sandboxed compat
-  // tool environments like Steam Linux Runtime), SDL_InitSubSystem(AUDIO)
-  // fails outright with "Can't open JACK client" instead of continuing on
-  // to a driver that actually works. Steer it straight at the drivers that
-  // are real, present, and reliable on this platform. Linux only: naming
-  // these drivers on Windows/macOS makes SDL fail init entirely ("Audio
-  // target 'pipewire,pulseaudio,alsa' not available").
-  SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "pipewire,pulseaudio,alsa");
-#endif
-
   // Set app name for audio device identification
   SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "rexglue");
-
-  if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-#if REX_PLATFORM_GNU_LINUX
-    // The steered driver list can itself be wrong on unusual setups (e.g. a
-    // bare ALSA-less system). Fall back to SDL's own probe order before
-    // giving up on audio entirely.
-    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "");
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-      REXAPU_WARN("preferred audio drivers unavailable; using SDL default probe");
-    } else
-#endif
-    {
-      REXAPU_ERROR("SDL_InitSubSystem(SDL_INIT_AUDIO) failed: {}", SDL_GetError());
-      return false;
-    }
-  }
-  sdl_initialized_ = true;
 
   SDL_AudioSpec desired_spec = {};
   SDL_AudioSpec obtained_spec = {};
@@ -128,28 +119,33 @@ bool SDLAudioDriver::Initialize(size_t queue_capacity) {
   sdl_device_channels_ = desired_spec.channels;
   stereo_center_gain_ = conversion::kStereoCenterGain *
                         float(std::clamp(REXCVAR_GET(audio_dialogue_level), 0.5, 2.0));
-  sdl_stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &desired_spec,
-                                          SDLCallback, this);
-  if (!sdl_stream_) {
-    // No output device (none connected, or a TV or receiver that is off).
-    // Without a stream nothing consumes the game's frames and the game hangs
-    // at startup, so play on SDL's dummy driver instead, which consumes them
-    // in real time without sound.
-    REXAPU_WARN("SDL_OpenAudioDeviceStream() failed: {}; continuing without sound",
+  for (const char* name : kOutputDrivers) {
+    if (sdl_initialized_) {
+      SDL_QuitSubSystem(SDL_INIT_AUDIO);
+      sdl_initialized_ = false;
+    }
+    if (*name) {
+      SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, name, SDL_HINT_OVERRIDE);
+    } else {
+      SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);  // the SDL_AUDIO_DRIVER variable still applies
+    }
+    sdl_initialized_ = SDL_InitSubSystem(SDL_INIT_AUDIO);
+    if (sdl_initialized_) {
+      sdl_stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &desired_spec,
+                                              SDLCallback, this);
+      if (sdl_stream_)
+        break;
+    }
+    REXAPU_WARN("No sound output with {}: {}",
+                sdl_initialized_ ? SDL_GetCurrentAudioDriver() : (*name ? name : "SDL's choice"),
                 SDL_GetError());
-    SDL_QuitSubSystem(SDL_INIT_AUDIO);
-    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-      REXAPU_ERROR("SDL dummy audio failed to start: {}", SDL_GetError());
-      return false;
-    }
-    sdl_stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &desired_spec,
-                                            SDLCallback, this);
-    if (!sdl_stream_) {
-      REXAPU_ERROR("SDL_OpenAudioDeviceStream() failed on dummy audio: {}", SDL_GetError());
-      return false;
-    }
   }
+  if (!sdl_stream_) {
+    REXAPU_ERROR("No audio driver could be started");
+    return false;
+  }
+  if (std::string_view(SDL_GetCurrentAudioDriver()) == "dummy")
+    REXAPU_WARN("Continuing without sound");
 
   SDL_AudioDeviceID sdl_device = SDL_GetAudioStreamDevice(sdl_stream_);
   if (!sdl_device) {
@@ -185,8 +181,7 @@ bool SDLAudioDriver::Initialize(size_t queue_capacity) {
     return false;
   }
   int device_frames = 0;
-  if ((REX_PLATFORM_ANDROID || REXCVAR_GET(audio_log_underruns)) &&
-      SDL_GetAudioDeviceFormat(sdl_device, &obtained_spec, &device_frames)) {
+  if (SDL_GetAudioDeviceFormat(sdl_device, &obtained_spec, &device_frames)) {
     REXAPU_INFO("[audio-device] {}: {} Hz, {} device channels, {} device frames; mixer {} Hz, "
                 "{} output channels, centre gain {:.3f}",
                 SDL_GetCurrentAudioDriver(), obtained_spec.freq, obtained_spec.channels,

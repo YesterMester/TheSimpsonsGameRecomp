@@ -19,6 +19,10 @@ on:
         description: "Optional run ID containing the experimental-renderer-source artifact"
         type: string
         required: false
+      security_only:
+        description: "Run the security review without building the packages"
+        type: boolean
+        default: false
       assemble_release:
         description: "Create a GitHub release from the verified packages"
         type: boolean
@@ -39,6 +43,7 @@ env:
 jobs:
   checks:
     name: Release preparation checks
+    if: ${{ !inputs.security_only }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -64,12 +69,28 @@ jobs:
   security:
     name: Security review (${{ matrix.language }}${{ matrix.suffix }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         include:
+          # One runner can't read all the native sources in time: split them.
           - language: c-cpp
+            suffix: ', engine and tools'
+            artifact: security-c-cpp
+            config: '{"paths-ignore":["simpsons/generated/**","**/thirdparty/**"]}'
+          - language: c-cpp
+            suffix: ', FFmpeg'
+            artifact: security-ffmpeg
+            config: '{"paths":["tools/rexglue-sdk/thirdparty/FFmpeg/**"]}'
+          - language: c-cpp
+            suffix: ', SDL'
+            artifact: security-sdl
+            config: '{"paths":["tools/rexglue-sdk/thirdparty/sdl3/**"]}'
+          - language: c-cpp
+            suffix: ', other dependencies'
+            artifact: security-dependencies
+            config: '{"paths":["**/thirdparty/**"],"paths-ignore":["tools/rexglue-sdk/thirdparty/FFmpeg/**","tools/rexglue-sdk/thirdparty/sdl3/**"]}'
           - language: python
           - language: java-kotlin
           - language: javascript-typescript
@@ -77,6 +98,8 @@ jobs:
           - language: c-cpp
             fork: true
             suffix: ', experimental renderer'
+            artifact: security-experimental-renderer
+            config: '{"paths-ignore":["simpsons/generated/**","**/thirdparty/**"]}'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,9 +120,9 @@ jobs:
           build-mode: none
           source-root: ${{ matrix.fork && 'renderer-source' || '.' }}
           queries: ${{ matrix.language == 'c-cpp' && 'security-extended' || 'security-and-quality' }}
-          # Scan the handwritten game and SDK code, including vendored media parsers.
-          # The full repository scan also covers the generated game translation.
-          config: ${{ matrix.language == 'c-cpp' && '{"paths-ignore":["simpsons/generated/**"]}' || '{}' }}
+          # The handwritten code and every vendored library, without the generated
+          # translation of the game.
+          config: ${{ matrix.config || '{}' }}
       - uses: github/codeql-action/analyze@v4
         with:
           output: sarif
@@ -107,7 +130,7 @@ jobs:
           upload-database: false
       - uses: actions/upload-artifact@v4
         with:
-          name: security-${{ matrix.fork && 'experimental-renderer' || matrix.language }}
+          name: ${{ matrix.artifact || format('security-{0}', matrix.language) }}
           path: sarif/*.sarif
           if-no-files-found: error
 
@@ -461,7 +484,7 @@ jobs:
             --output "$RUNNER_TEMP/physics-keyframes-check"
           python3 tools/bench/culling_check.py --cxx clang++-20 \
             --output "$RUNNER_TEMP/culling-check"
-          for check in avatar_motion audio_playback prompt_geometry; do
+          for check in avatar_motion audio_playback prompt_geometry present_aspect; do
             clang++-20 -std=c++20 -Itools/rexglue-sdk/include -Isimpsons/src "tools/bench/${check}_check.cpp" -o "$RUNNER_TEMP/$check"
             "$RUNNER_TEMP/$check"
           done
@@ -746,7 +769,7 @@ jobs:
   # ---------------------------------------------------------------- Release
   experimental-renderer:
     name: Experimental renderer (${{ matrix.platform }})
-    if: inputs.renderer_source_run != ''
+    if: ${{ !inputs.security_only && inputs.renderer_source_run != '' }}
     permissions:
       contents: read
       actions: read

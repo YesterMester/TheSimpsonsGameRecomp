@@ -83,9 +83,17 @@ jobs:
             artifact: security-sdl
             config: '{"paths":["tools/rexglue-sdk/thirdparty/sdl3/**"]}'
           - language: c-cpp
+            suffix: ', SPIR-V tools'
+            artifact: security-spirv-tools
+            config: '{"paths":["tools/rexglue-sdk/thirdparty/spirv-tools/**"]}'
+          - language: c-cpp
+            suffix: ', SIMDe'
+            artifact: security-simde
+            config: '{"paths":["**/thirdparty/simde/**"]}'
+          - language: c-cpp
             suffix: ', other dependencies'
             artifact: security-dependencies
-            config: '{"paths":["**/thirdparty/**"],"paths-ignore":["tools/rexglue-sdk/thirdparty/FFmpeg/**","tools/rexglue-sdk/thirdparty/sdl3/**"]}'
+            config: '{"paths":["**/thirdparty/**"],"paths-ignore":["tools/rexglue-sdk/thirdparty/FFmpeg/**","tools/rexglue-sdk/thirdparty/sdl3/**","tools/rexglue-sdk/thirdparty/spirv-tools/**","**/thirdparty/simde/**"]}'
           - language: python
           - language: java-kotlin
           - language: javascript-typescript

@@ -286,9 +286,10 @@ the same list under **Graphics**. Changing it needs a restart.
 
 The experimental renderer uses the same saves, settings and mods. Shadows, particles and parts of
 the HUD may look different or be missing. Anti-aliasing and the colour settings don't apply to it:
-it has its own 4x MSAA. Native keeps running underneath, so it isn't faster. Videos and loading
-screens use Native, and so does the whole game if the experimental renderer can't start on your
-graphics card or if Direct3D 11 is selected.
+it has its own 4x MSAA. Native keeps running underneath, so busy levels run slower: on a Steam
+Deck at 720p, Grand Theft Scratchy drops from 60 to about 22 FPS. Videos and loading screens use
+Native, and so does the whole game if the experimental renderer can't start on your graphics card
+or if Direct3D 11 is selected.
 
 **Windows ISO extractor.** The 0.0.7.0 packaging uses the unchanged 41,472-byte Win64 Release
 build from [XboxDev/extract-xiso](https://github.com/XboxDev/extract-xiso/releases/tag/build-202609111233),

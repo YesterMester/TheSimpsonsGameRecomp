@@ -2437,24 +2437,24 @@ bool SDL_IsJoystickBeingAdded(void)
 
 void SDL_PrivateJoystickForceRecentering(SDL_Joystick *joystick)
 {
-    Uint8 i, j;
+    int i, j;
     Uint64 timestamp = SDL_GetTicksNS();
 
     SDL_AssertJoysticksLocked();
 
     // Tell the app that everything is centered/unpressed...
-    for (i = 0; i < joystick->naxes; i++) {
+    for (i = 0; i < joystick->naxes && i <= SDL_MAX_UINT8; i++) {
         if (joystick->axes[i].has_initial_value) {
-            SDL_SendJoystickAxis(timestamp, joystick, i, joystick->axes[i].zero);
+            SDL_SendJoystickAxis(timestamp, joystick, (Uint8)i, joystick->axes[i].zero);
         }
     }
 
-    for (i = 0; i < joystick->nbuttons; i++) {
-        SDL_SendJoystickButton(timestamp, joystick, i, false);
+    for (i = 0; i < joystick->nbuttons && i <= SDL_MAX_UINT8; i++) {
+        SDL_SendJoystickButton(timestamp, joystick, (Uint8)i, false);
     }
 
-    for (i = 0; i < joystick->nhats; i++) {
-        SDL_SendJoystickHat(timestamp, joystick, i, SDL_HAT_CENTERED);
+    for (i = 0; i < joystick->nhats && i <= SDL_MAX_UINT8; i++) {
+        SDL_SendJoystickHat(timestamp, joystick, (Uint8)i, SDL_HAT_CENTERED);
     }
 
     for (i = 0; i < joystick->ntouchpads; i++) {

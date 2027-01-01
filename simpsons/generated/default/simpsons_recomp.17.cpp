@@ -18611,6 +18611,7 @@ loc_8245CC4C:
 	ea = 4 + ctx.r11.u32;
 	REX_STORE_U32(ea, ctx.r9.u32);
 	ctx.r11.u32 = ea;
+	simpsons::native_gpu_calls::LowerRecordedBufferCall(base, ctx.r31.u32, ea - 8, ctx.r27.u32, ctx.r10.u32, ctx.r9.u32, ctx.r28.u32, ctx.r29.u32, ctx.r23.u32, ctx.r1.u32);
 	// bne cr6,0x8245cc94
 	if (!ctx.cr6.eq) goto loc_8245CC94;
 	// lwz r28,0(r28)
@@ -22080,7 +22081,7 @@ loc_8245E2D4:
 	ctx.r10.u64 = ctx.r10.u64 | ctx.r28.u64;
 	// stwu r10,4(r4)
 	ea = 4 + ctx.r4.u32;
-	REX_STORE_U32(ea, ctx.r10.u32);
+	REX_STORE_U32(ea, ctx.r30.u32 == 16 ? simpsons::native_gpu_calls::DirectConstantHeader(base, ctx.r29.u32, ea, ctx.r10.u32, ctx.r28.u32, ctx.r11.u32, ctx.r27.u32 + 4, ctx.r1.u32, 128) : ctx.r10.u32);
 	ctx.r4.u32 = ea;
 	// beq cr6,0x8245e304
 	if (ctx.cr6.eq) goto loc_8245E304;
@@ -23738,7 +23739,7 @@ loc_8245ED68:
 	ctx.r11.u64 = ctx.r11.u64 | ctx.r27.u64;
 	// stwu r11,4(r4)
 	ea = 4 + ctx.r4.u32;
-	REX_STORE_U32(ea, ctx.r11.u32);
+	REX_STORE_U32(ea, ((ctx.r31.u32 + 4) & 15) ? ctx.r11.u32 : simpsons::native_gpu_calls::DirectConstantHeader(base, ctx.r26.u32, ea, ctx.r11.u32, ctx.r27.u32, ctx.r29.u32, ctx.r31.u32 + 4, ctx.r1.u32, 176));
 	ctx.r4.u32 = ea;
 loc_8245ED7C:
 	// lvx128 v0,r31,r21
@@ -52139,7 +52140,7 @@ loc_8246AAD4:
 	ctx.r11.u32 = ea;
 	// stwu r8,4(r11)
 	ea = 4 + ctx.r11.u32;
-	REX_STORE_U32(ea, ctx.r8.u32);
+	REX_STORE_U32(ea, simpsons::native_gpu_calls::DirectRingScissorHeader(base, ctx.r30.u32, ea, ctx.r8.u32, ctx.r1.u32, 144));
 	ctx.r11.u32 = ea;
 	// stwu r7,4(r11)
 	ea = 4 + ctx.r11.u32;
@@ -56904,7 +56905,7 @@ loc_native_copy_ps:
 	ctx.r8.u64 = ctx.r22.u64;
 	// stwu r10,4(r11)
 	ea = 4 + ctx.r11.u32;
-	REX_STORE_U32(ea, ctx.r10.u32);
+	REX_STORE_U32(ea, simpsons::native_gpu_calls::DirectClearTargetHeader(base, ctx.r31.u32, ea, ctx.r10.u32, ctx.r1.u32, 192));
 	ctx.r11.u32 = ea;
 	// stwu r9,4(r11)
 	ea = 4 + ctx.r11.u32;
@@ -57032,6 +57033,7 @@ loc_8246CA3C:
 	ea = 4 + ctx.r3.u32;
 	REX_STORE_U32(ea, ctx.r21.u32);
 	ctx.r3.u32 = ea;
+	simpsons::native_gpu_calls::LowerClearSetupState(base, ctx.r31.u32, ea - 52, ctx.r1.u32, 192);
 	// lwz r11,56(r31)
 	ctx.r11.u64 = REX_LOAD_U32(ctx.r31.u32 + 56);
 	// cmplw cr6,r3,r11

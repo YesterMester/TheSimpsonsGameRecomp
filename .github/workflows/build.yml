@@ -57,6 +57,7 @@ jobs:
             -DSIMPSONS_MODKIT_TOOLS=ON \
             -DSDL_DBUS=ON \
             -DREXGLUE_ENABLE_LTO=ON \
+            -DREXGLUE_ENABLE_TRACY=OFF \
             "-DCMAKE_C_FLAGS=-march=x86-64-v3" "-DCMAKE_CXX_FLAGS=-march=x86-64-v3"
           cmake --build --preset linux-amd64-relwithdebinfo --target simpsons modkit_streams
       - name: Check high-FPS camera input through the generated handlers
@@ -74,6 +75,8 @@ jobs:
 
   windows:
     name: Windows (x86_64)
+    # Pinned: windows-latest moves to newer Visual Studio releases, whose C++
+    # library refuses the Clang version the game is built with.
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -99,6 +102,7 @@ jobs:
             -DSIMPSONS_MODKIT_TOOLS=ON `
             -DREXGLUE_USE_D3D11=ON `
             -DREXGLUE_ENABLE_LTO=ON `
+            -DREXGLUE_ENABLE_TRACY=OFF `
             "-DCMAKE_C_FLAGS=-march=x86-64-v3" "-DCMAKE_CXX_FLAGS=-march=x86-64-v3"
           cmake --build --preset win-amd64-relwithdebinfo --target simpsons modkit_streams
 

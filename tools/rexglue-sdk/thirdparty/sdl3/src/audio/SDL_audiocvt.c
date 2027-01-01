@@ -1231,7 +1231,7 @@ static bool GetAudioStreamDataInternal(SDL_AudioStream *stream, void *buf, int o
 
         // Ensure we have enough scratch space for any conversions
         if ((src_format != dst_format) || (src_channels != dst_channels) || (gain != 1.0f)) {
-            work_buffer = EnsureAudioStreamWorkBufferSize(stream, output_frames * max_frame_size);
+            work_buffer = EnsureAudioStreamWorkBufferSize(stream, (size_t)output_frames * max_frame_size);
 
             if (!work_buffer) {
                 return false;

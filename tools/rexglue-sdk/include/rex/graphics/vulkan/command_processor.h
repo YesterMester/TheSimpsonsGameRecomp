@@ -50,6 +50,8 @@
 
 namespace rex::graphics::vulkan {
 
+class VulkanNativeRhi;
+
 // Counters of native vertex and index snapshot work for the gpu_wait_stats log.
 enum NativeSnapshotStat : uint32_t {
   kNativeSnapshotLookups,
@@ -211,9 +213,13 @@ class VulkanCommandProcessor : public CommandProcessor {
         ->vulkan_device();
   }
 
+  // The text of a shader's #include "name" (GL_GOOGLE_include_directive), or a
+  // string_view with a null data() if there's no such file.
+  using GlslIncludeSource = std::function<std::string_view(std::string_view name)>;
   bool CompileGlslToSpirv(VkShaderStageFlagBits stage, std::string_view source,
                           std::vector<uint32_t>& spirv_out, std::string& error_out,
-                          bool spirv_1_3 = false) const;
+                          bool spirv_1_3 = false,
+                          const GlslIncludeSource* includes = nullptr) const;
 
   // Returns the deferred drawing command list for the currently open
   // submission.
@@ -227,6 +233,16 @@ class VulkanCommandProcessor : public CommandProcessor {
     return submission_completed_ + uint64_t(submissions_in_flight_fences_.size()) + 1;
   }
   uint64_t GetCompletedSubmission() const { return submission_completed_; }
+  uint64_t PollCompletedSubmission() {
+    CheckSubmissionFenceAndDeviceLoss(0);
+    return submission_completed_;
+  }
+  void AwaitSubmission(uint64_t submission) { CheckSubmissionFenceAndDeviceLoss(submission); }
+  void InvalidateExternalGraphicsState() {
+    dynamic_viewport_update_needed_ = true;
+    dynamic_scissor_update_needed_ = true;
+    current_external_graphics_pipeline_ = VK_NULL_HANDLE;
+  }
 
   // Sparse binds are:
   // - In a single submission, all submitted in one vkQueueBindSparse.
@@ -603,6 +619,38 @@ class VulkanCommandProcessor : public CommandProcessor {
   bool EnsureSwapFxaaSourceImage(uint32_t width, uint32_t height);
   void DestroySwapFxaaSourceImage();
 
+  // SMAA 1x as the swap post effect (swap_smaa.cpp). EnsureSwapSmaa builds
+  // the pipelines and lookup textures on first use (recording their upload
+  // in the open submission); RecordSwapSmaa runs its three passes from the
+  // gamma-corrected FXAA source image into the guest output image.
+  bool EnsureSwapSmaa();
+  bool EnsureSwapSmaaImages(uint32_t width, uint32_t height);
+  void RecordSwapSmaa(VkImageView color_view, VkImageView destination_view, uint32_t width,
+                      uint32_t height, uint32_t frame_index);
+  void DestroySwapSmaa();
+
+  // Screen filters (screen_filter.cpp, screen_filter.h): an in-place compute
+  // pass over the finished guest output image (in the general layout after
+  // the swap's compute passes).
+  bool EnsureScreenFilter();
+  void RecordScreenFilter(VkImage image, VkImageView image_view, uint32_t width,
+                          uint32_t height, uint32_t frame_index, uint32_t filter);
+  void DestroyScreenFilter();
+
+  // Story video upscaling (video_upscale.cpp). Before a draw of the game's
+  // video shader that covers more host pixels than the luma plane has,
+  // PrepareVideoUpscale upscales that plane into an image of the draw's size
+  // (outside the render pass, after RequestTextures) and sets the override
+  // UpdateBindings then binds in its place for the draw.
+  void PrepareVideoUpscale(const VulkanShader& vertex_shader, const VulkanShader& pixel_shader,
+                           reg::RB_DEPTHCONTROL normalized_depth_control);
+  // At setup: builds the pipelines if the option is on at a resolution scale
+  // above 1 (otherwise at the first video draw that needs them).
+  void InitializeVideoUpscale();
+  bool EnsureVideoUpscale();
+  bool EnsureVideoUpscaleImages(uint32_t width, uint32_t height);
+  void DestroyVideoUpscale();
+
   // Resolution scale for rasterizing the current draw, including samples of
   // multisampled surfaces kept as pixels of single-sampled render targets.
   void GetDrawRasterizationScale(uint32_t& scale_x_out, uint32_t& scale_y_out) const;
@@ -852,6 +900,83 @@ class VulkanCommandProcessor : public CommandProcessor {
   // Separate storage image descriptors for the FXAA compute destination.
   std::array<VkDescriptorSet, kMaxFramesInFlight> swap_descriptors_fxaa_destination_storage_;
 
+  // SMAA (swap_smaa.cpp).
+  struct SwapSmaaImage {
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+  };
+  // Per frame in flight: the three passes' sampler sets, then their storage sets.
+  static constexpr uint32_t kSwapSmaaDescriptorsPerFrame = 6;
+  bool swap_smaa_ready_ = false;
+  bool swap_smaa_failed_ = false;
+  VkDescriptorSetLayout swap_smaa_samplers_layout_ = VK_NULL_HANDLE;
+  VkPipelineLayout swap_smaa_pipeline_layout_ = VK_NULL_HANDLE;
+  VkPipeline swap_smaa_edges_pipeline_ = VK_NULL_HANDLE;
+  VkPipeline swap_smaa_weights_pipeline_ = VK_NULL_HANDLE;
+  VkPipeline swap_smaa_blend_pipeline_ = VK_NULL_HANDLE;
+  VkSampler swap_smaa_point_sampler_ = VK_NULL_HANDLE;
+  VkDescriptorPool swap_smaa_descriptor_pool_ = VK_NULL_HANDLE;
+  std::array<std::array<VkDescriptorSet, kSwapSmaaDescriptorsPerFrame>, kMaxFramesInFlight>
+      swap_smaa_descriptors_{};
+  SwapSmaaImage swap_smaa_area_;
+  SwapSmaaImage swap_smaa_search_;
+  SwapSmaaImage swap_smaa_edges_;
+  SwapSmaaImage swap_smaa_weights_;
+  uint32_t swap_smaa_width_ = 0;
+  uint32_t swap_smaa_height_ = 0;
+  uint64_t swap_smaa_images_submission_ = 0;
+  VkBuffer swap_smaa_upload_buffer_ = VK_NULL_HANDLE;
+  VkDeviceMemory swap_smaa_upload_memory_ = VK_NULL_HANDLE;
+  uint64_t swap_smaa_upload_submission_ = 0;
+
+  // Screen filters (screen_filter.cpp).
+  bool screen_filter_failed_ = false;
+  VkPipelineLayout screen_filter_pipeline_layout_ = VK_NULL_HANDLE;
+  VkPipeline screen_filter_pipeline_ = VK_NULL_HANDLE;
+  VkDescriptorPool screen_filter_descriptor_pool_ = VK_NULL_HANDLE;
+  std::array<VkDescriptorSet, kMaxFramesInFlight> screen_filter_descriptors_{};
+
+  // Story video upscaling (video_upscale.cpp).
+  struct VideoUpscaleImage {
+    VkImage image = VK_NULL_HANDLE;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    // 2D, for the compute passes.
+    VkImageView view = VK_NULL_HANDLE;
+    // 2D array, as guest shaders sample 2D textures (the output only).
+    VkImageView array_view = VK_NULL_HANDLE;
+  };
+  // Upscaling passes recorded per frame at most (each with its own
+  // descriptors, written when recorded).
+  static constexpr uint32_t kVideoUpscalesPerFrame = 2;
+  // Per upscale: the two passes' input sets, then their output sets.
+  static constexpr uint32_t kVideoUpscaleDescriptorsPerUpscale = 4;
+  bool video_upscale_ready_ = false;
+  bool video_upscale_failed_ = false;
+  VkDescriptorSetLayout video_upscale_input_layout_ = VK_NULL_HANDLE;
+  VkPipelineLayout video_upscale_pipeline_layout_ = VK_NULL_HANDLE;
+  VkPipeline video_upscale_easu_pipeline_ = VK_NULL_HANDLE;
+  VkPipeline video_upscale_rcas_pipeline_ = VK_NULL_HANDLE;
+  // Development (video_upscaling_debug): bilinear copy and a pixel grid.
+  VkPipeline video_upscale_copy_pipeline_ = VK_NULL_HANDLE;
+  VkDescriptorPool video_upscale_descriptor_pool_ = VK_NULL_HANDLE;
+  std::array<std::array<VkDescriptorSet,
+                        kVideoUpscalesPerFrame * kVideoUpscaleDescriptorsPerUpscale>,
+             kMaxFramesInFlight>
+      video_upscale_descriptors_{};
+  // The edge-adaptive upscale (RGBA16F) and the sharpened output (RGBA8),
+  // luma in red.
+  VideoUpscaleImage video_upscale_work_;
+  VideoUpscaleImage video_upscale_output_;
+  uint32_t video_upscale_width_ = 0;
+  uint32_t video_upscale_height_ = 0;
+  uint64_t video_upscale_images_submission_ = 0;
+  uint64_t video_upscale_frame_ = UINT64_MAX;
+  uint32_t video_upscale_frame_count_ = 0;
+  // For the current draw: the fetch constant whose texture the output
+  // replaces (UINT32_MAX for none).
+  uint32_t video_upscale_fetch_constant_ = UINT32_MAX;
+
   VkSampler swap_sampler_linear_clamp_ = VK_NULL_HANDLE;
 
   VkPipelineLayout swap_apply_gamma_pipeline_layout_ = VK_NULL_HANDLE;
@@ -1033,6 +1158,9 @@ class VulkanCommandProcessor : public CommandProcessor {
   VkDescriptorBufferInfo native_memexport_buffer_ = {};
   uint32_t native_memexport_base_ = 0;
   uint32_t native_vertex_index_address_ = UINT32_MAX;
+
+  // For the experimental scene renderer (native_guest_renderer.h).
+  std::unique_ptr<VulkanNativeRhi> native_rhi_;
 };
 
 }  // namespace rex::graphics::vulkan

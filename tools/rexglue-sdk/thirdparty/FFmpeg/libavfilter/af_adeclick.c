@@ -369,7 +369,7 @@ static int interpolation(DeclickChannel *c, const double *src, int ar_order,
     double *vector, *matrix;
     int i, j;
 
-    av_fast_malloc(&c->matrix, &c->matrix_size, nb_errors * nb_errors * sizeof(*c->matrix));
+    av_fast_malloc(&c->matrix, &c->matrix_size, (size_t)nb_errors * nb_errors * sizeof(*c->matrix));
     matrix = c->matrix;
     if (!matrix)
         return AVERROR(ENOMEM);
@@ -609,7 +609,7 @@ static int filter_frame(AVFilterLink *inlink)
     s->pts += av_rescale_q(s->hop_size, (AVRational){1, outlink->sample_rate}, outlink->time_base);
 
     s->detected_errors += detected_errors;
-    s->nb_samples += out->nb_samples * inlink->channels;
+    s->nb_samples += (int64_t)out->nb_samples * inlink->channels;
 
     ret = ff_filter_frame(outlink, out);
     if (ret < 0)

@@ -23,6 +23,7 @@
 // texture the GPU may still be reading for the last frame isn't overwritten.
 
 #include "game_canvas.h"
+#include "widescreen.h"
 
 #include "game_thread.h"
 #include "guest_memory.h"
@@ -238,6 +239,15 @@ Canvas::Canvas(PPCContext& ctx, uint8_t* base) : ctx_(ctx), base_(base) {
   height_ = float(LoadGuestU32(base, raster + 16));
   if (!(width_ >= 64 && height_ >= 64 && width_ <= 16384 && height_ <= 16384))
     return;
+  if (widescreen::InMenuPass()) {
+    // The menus' pass lands in a 16:9 rectangle (widescreen.h): lay out at
+    // 1280x720 there and stretch to the raster as the game's menus do, so
+    // the screens look exactly as at 1280x720.
+    space_x_ = width_ / 1280.0f;
+    space_y_ = height_ / 720.0f;
+    width_ = 1280;
+    height_ = 720;
+  }
   z_ = LoadGuestFloat(base, manager_ + 52);
   const float near_z = LoadGuestFloat(base, camera_ + 144),
               range = LoadGuestFloat(base, camera_ + 140);
@@ -388,7 +398,14 @@ void Canvas::Quad(const Vertex (&corners)[4]) {
     Put16(base_, manager_ + 72, uint16_t(count + size));
   };
   if (!g_widget.enabled) {
-    const Vertex vertices[]{corners[0], corners[1], corners[2], corners[3], corners[2], corners[1]};
+    Vertex vertices[]{corners[0], corners[1], corners[2], corners[3], corners[2], corners[1]};
+    if (space_x_ != 1.0f || space_y_ != 1.0f) {
+      // A widget's transform is already in the raster's pixels.
+      for (Vertex& v : vertices) {
+        v.x *= space_x_;
+        v.y *= space_y_;
+      }
+    }
     append(vertices, 6);
     return;
   }

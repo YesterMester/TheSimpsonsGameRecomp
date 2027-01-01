@@ -164,16 +164,18 @@ inline constexpr std::pair<const char*, const char*> kAssetLabels[] = {
 
 // Resource names and live objects use the same labels. Keep the original
 // name alongside this display name so variants and source searches stay exact.
-inline std::string FriendlyAssetName(std::string raw) {
+inline std::string FriendlyAssetName(std::string raw, bool character = true) {
   if (const auto slash = raw.find_last_of("/\\"); slash != std::string::npos)
     raw.erase(0, slash + 1);
   std::string lower = raw;
   for (char& c : lower)
     c = char(std::tolower(uint8_t(c)));
-  for (const auto& [key, label] : kAssetLabels)
-    if (lower.find(key) != std::string::npos)
-      return label;
-  for (const char* extension : {".meta.xml", ".mmpart", ".dff", ".cha", ".bnk"})
+  if (character) {
+    for (const auto& [key, label] : kAssetLabels)
+      if (lower.find(key) != std::string::npos)
+        return label;
+  }
+  for (const char* extension : {".meta.xml", ".mmpart", ".dff", ".cha", ".bnk", ".rcb"})
     if (lower.ends_with(extension)) {
       raw.resize(raw.size() - std::strlen(extension));
       lower.resize(raw.size());
@@ -191,7 +193,7 @@ inline std::string FriendlyAssetName(std::string raw) {
       raw.resize(raw.size() - std::strlen(suffix));
       lower.resize(raw.size());
     }
-  while (!raw.empty() && (std::isdigit(uint8_t(raw.back())) || raw.back() == '_'))
+  while (!raw.empty() && ((character && std::isdigit(uint8_t(raw.back()))) || raw.back() == '_'))
     raw.pop_back();
   std::string pretty;
   for (size_t i = 0; i < raw.size(); ++i) {
@@ -211,6 +213,55 @@ inline std::string FriendlyAssetName(std::string raw) {
   if (!pretty.empty())
     pretty[0] = char(std::toupper(uint8_t(pretty[0])));
   return pretty;
+}
+
+// Generic export filenames recur across hundreds of actors and props.
+// Preserve the original level number and expose the owning folder.
+inline std::string ModelPartName(const std::string& file, std::string path) {
+  std::string stem = file.substr(0, file.find('.'));
+  for (char& c : stem) c = char(std::tolower(uint8_t(c)));
+  const auto numbered = [](const std::string& value, size_t offset) {
+    return offset < value.size() && value.find_first_not_of("0123456789", offset) == std::string::npos;
+  };
+  const bool lod = stem.starts_with("lod") && stem.ends_with("_model") &&
+                   stem.size() > 9 && numbered(stem.substr(0, stem.size() - 6), 3);
+  const bool zone = stem.starts_with("zone") && numbered(stem, 4);
+  const bool optimized = stem.starts_with("opt_model") || stem.starts_with("opt_mm");
+  if (!zone && !optimized && !lod && stem != "geo_model" && !stem.starts_with("lodmodel") &&
+      !stem.starts_with("collisionmodel") && !stem.starts_with("animatedcollisionmodel")) return {};
+  for (auto& c : path) if (c == '\\') c = '/';
+  const auto slash = path.rfind('/');
+  if (slash == std::string::npos || slash == 0) return {};
+  path.resize(slash);
+  // The export directory can contain another copy of the zone name.
+  // Prefer the original episode/zone path over that generated subfolder.
+  if (auto end = path.find("/opt/"); end != std::string::npos)
+    path.resize(end);
+  std::string folder;
+  for (;;) {
+    const auto parent = path.rfind('/');
+    folder = path.substr(parent + 1);
+    if (folder != "export" && folder != "bound" && folder != "collision" &&
+        folder != "terrain" && folder != "opt" && folder != "geo") {
+      if (parent != std::string::npos && folder.starts_with("zone") && numbered(folder, 4)) {
+        path.resize(parent);
+        folder = path.substr(path.rfind('/') + 1) + " " + folder;
+      }
+      break;
+    }
+    if (parent == std::string::npos) return {};
+    path.resize(parent);
+  }
+  if (folder.empty()) return {};
+  for (auto& c : folder) if (c == '_') c = ' ';
+  if (zone) return folder;
+  std::string kind = stem.starts_with("lod") ? "LOD" : stem == "geo_model" ? "geometry" :
+                     stem.starts_with("opt_mm") ? "optimized object" : optimized ? "optimized mesh" :
+                     stem.starts_with("animated") ? "animated collision" : "collision";
+  const auto number = stem.find_first_of("0123456789");
+  if (number != std::string::npos)
+    kind += " " + stem.substr(number, stem.find_first_not_of("0123456789", number) - number);
+  return folder + " (" + kind + ")";
 }
 
 }  // namespace simpsons::modkit

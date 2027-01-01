@@ -11,6 +11,7 @@
 
 #include <rex/rex_app.h>
 
+#include <rex/crash_report.h>
 #include <rex/cvar.h>
 #include <rex/ui/flags.h>
 #include <rex/kernel/crt/heap.h>
@@ -18,6 +19,7 @@
 #include <rex/logging/sink.h>
 #include <rex/logging.h>
 #include <rex/perf/counter.h>
+#include <rex/ppc/context.h>
 #include <rex/string/utf8.h>
 #include <rex/ui/overlay/console_overlay.h>
 #include <rex/ui/overlay/controls_overlay.h>
@@ -227,6 +229,31 @@ bool ReXApp::SetupEnvironment() {
   rex::AddSink(log_sink_);
 
   OnPostInitLogging();
+
+  // Say where the game crashed, next to the logs. The launcher puts the file
+  // in its support bundle.
+  static const PPCFuncMapping* mappings;
+  mappings = ppc_info_.func_mappings;
+  const std::filesystem::path log_dir = log_file_cvar.empty()
+                                            ? exe_dir / "logs"
+                                            : std::filesystem::path(log_file_cvar).parent_path();
+  rex::arch::EnableCrashReports(
+      log_dir / fmt::format("crash-{}.txt",
+                            std::chrono::duration_cast<std::chrono::seconds>(
+                                std::chrono::system_clock::now().time_since_epoch())
+                                .count()),
+      [](uint64_t address, uint32_t& function, uint32_t& offset) {
+        uint64_t nearest = 0;
+        for (const PPCFuncMapping* i = mappings; i && i->guest; ++i) {
+          const uint64_t host = reinterpret_cast<uint64_t>(i->host);
+          if (host <= address && host > nearest) {
+            nearest = host;
+            function = uint32_t(i->guest);
+          }
+        }
+        offset = uint32_t(address - nearest);
+        return nearest && address - nearest < 0x40000;
+      });
 
   // The config was read before logging started: repeat what actually happened
   // (this used to say "Loaded config" even when the file could not be parsed
@@ -672,6 +699,7 @@ void ReXApp::OnClosing(ui::UIEvent& e) {
       REXLOG_INFO("Shutdown: pause audio callbacks");
       audio->Pause();
     }
+    OnBeforeTerminateTitle();
 #if !REX_PLATFORM_MAC
     runtime_->kernel_state()->TerminateTitle();
 #endif

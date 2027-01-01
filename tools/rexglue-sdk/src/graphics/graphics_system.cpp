@@ -29,6 +29,7 @@
 #include <rex/platform.h>
 #include <rex/graphics/command_processor.h>
 #include <rex/graphics/flags.h>
+#include <rex/graphics/screen_filter.h>
 #include <rex/perf/event_trace.h>
 #include <rex/kernel/xboxkrnl/video.h>
 #include <rex/logging.h>
@@ -50,7 +51,19 @@ namespace {
 std::mutex g_vblank_mutex;
 std::atomic<uint64_t> g_vblank_last_frame_time{0};
 std::atomic<uint64_t> g_vblank_interval_ticks{0};
+// screen_filter.h.
+std::atomic<uint32_t> g_screen_filter{0};
 }  // namespace
+
+extern "C" void rex_graphics_set_screen_filter(uint32_t filter) {
+  g_screen_filter.store(
+      filter < uint32_t(rex::graphics::ScreenFilter::kCount) ? filter : 0,
+      std::memory_order_relaxed);
+}
+
+extern "C" uint32_t rex_graphics_get_screen_filter() {
+  return g_screen_filter.load(std::memory_order_relaxed);
+}
 
 REXCVAR_DEFINE_STRING(trace_gpu_prefix, "", "GPU", "GPU trace file prefix");
 
@@ -72,8 +85,9 @@ REXCVAR_DEFINE_INT32(unlocked_vblank_hz, 0, "GPU",
 // disabled -- so enabling it by default shipped an untested code path as the
 // default experience. Do not flip this again without confirming a real frame
 // reaches the screen on the target hardware.
-REXCVAR_DEFINE_STRING(swap_post_effect, "none", "GPU", "Swap post effect: none, fxaa, fxaa_extreme")
-    .allowed({"none", "fxaa", "fxaa_extreme"})
+REXCVAR_DEFINE_STRING(swap_post_effect, "none", "GPU",
+                      "Swap post effect: none, fxaa, fxaa_extreme or smaa")
+    .allowed({"none", "fxaa", "fxaa_extreme", "smaa"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 REXCVAR_DEFINE_BOOL(store_shaders, true, "GPU",
@@ -94,6 +108,9 @@ rex::graphics::CommandProcessor::SwapPostEffect ParseSwapPostEffect(
   }
   if (lowered == "fxaa_extreme" || lowered == "extreme") {
     return rex::graphics::CommandProcessor::SwapPostEffect::kFxaaExtreme;
+  }
+  if (lowered == "smaa") {
+    return rex::graphics::CommandProcessor::SwapPostEffect::kSmaa;
   }
   return rex::graphics::CommandProcessor::SwapPostEffect::kNone;
 }

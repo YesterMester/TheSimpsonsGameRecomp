@@ -4,9 +4,8 @@ A native port of *The Simpsons Game* (Xbox 360, 2007) for Linux, Steam Deck, Win
 macOS (Apple Silicon / Metal), with an Android ARM64 development preview, made by statically
 recompiling the original game code.
 
-The game's PowerPC executable is translated ahead of time into C++ and compiled for x86-64 or
-Android ARM64, so the
-game's own code runs directly on your CPU rather than inside an emulator. Underneath it, the
+The game's PowerPC executable is translated ahead of time into C++ for x86-64 on Linux and
+Windows and ARM64 on Android and macOS. The result runs directly on your CPU. Underneath it, the
 ReXGlue runtime, which is derived from the Xenia project, provides the Xbox 360 kernel, audio, input
 and graphics layers, with Vulkan on Linux and Android, and Vulkan, Direct3D 12 or an experimental
 Direct3D 11 renderer on Windows. Native graphics resources and API conversion are tracked
@@ -53,13 +52,18 @@ Android preview, settings and player assignment in the game's own menus, two-pla
 in Springfield, cutscene skipping, mod packages and a separate desktop Modkit preview with
 translation tools. The debug menu also has experimental scene and character tools; NPC
 possession and full character ragdolls are unfinished. The
-[release notes](.github/release-notes.md) list everything, and the
 [character-tool notes](simpsons/re/native_ragdolls.md) describe what those tools do today.
+
+**0.0.7.2** adds an Apple Silicon app, a Spanish launcher, widescreen, field of view controls,
+SMAA, sharper story videos, outline and lighting controls, photo filters, and a camera deadzone
+setting. It makes three culling routines native and fixes PlayStation prompts, audio pops,
+resolution settings, and certificate errors during update checks.
+See the [release notes](.github/release-notes.md).
 
 ## Features
 
-- Recompiled game code runs directly on x86-64, with an ARM64 build for Android.
-  Desktop downloads include a NoAVX2 variant for older CPUs.
+- Recompiled game code runs directly on x86-64, with ARM64 builds for Android and Apple Silicon.
+  The Windows and Linux downloads include a NoAVX2 variant for older CPUs.
 - Vulkan on Linux and Windows, Direct3D 12 on Windows, and an experimental Direct3D 11 backend
   for Windows 10/11. Android uses Vulkan with device-dependent shader preparation.
 - Native vertex and index buffers, texture uploads, render targets, colour/depth/stencil
@@ -78,9 +82,14 @@ possession and full character ragdolls are unfinished. The
   Steam Deck and keyboard. Keyboard/mouse and a controller can share a two-player game.
 - Two-player split-screen free roam in Springfield, using the game's own co-op players and
   cameras. Episode and time-trial player limits remain as authored.
-- Render scaling, texture filtering, FXAA, CAS sharpening and FSR1 image scaling. Free camera,
+- Widescreen at the shape of your screen (16:10 on the Steam Deck, wider on phones and
+  ultrawide monitors), with a wider view instead of black bars.
+- Render scaling, texture filtering, FXAA and SMAA anti-aliasing, CAS sharpening, FSR1 image
+  scaling and FSR1 upscaling of the story videos. Free camera,
   photo mode, zoom, HUD hiding, ink-outline controls and cleaner character eyes are included.
-  Character tessellation and colour grading are optional Vulkan features.
+  Character tessellation is an optional Vulkan feature. Vulkan also has a preview of FSR 2
+  for the 3D scene, disabled by default. Set `temporal_upscaling = "fsr2"` in
+  `simpsons.toml` to try it.
 - Native audio scheduling, mixer/decoder lifetime fixes and improved recovery under CPU load.
   Android folds centre-channel dialogue into stereo for phone speakers and headphones.
 - Original save slots and checkpoints, local backups and all 44 Xbox 360 achievements,
@@ -201,9 +210,9 @@ drivers, Android devices and the remaining creator acceptance projects need sepa
   45410809) is the main target. The European release also boots and plays but has seen less
   testing.
 - About 5 GB of free disk space for the installed game data.
-- A 64-bit x86 CPU. The standard download needs AVX2 (Intel Haswell, AMD Excavator or Zen, or
-  newer, roughly 2013 onwards). For older CPUs with SSE4.2, download the package ending in
-  `-NoAVX2` instead; it runs the same game, somewhat slower.
+- On Windows and Linux, the standard download needs an x86-64-v3 CPU (Intel Haswell or AMD
+  Excavator and newer, including AVX2). The `-NoAVX2` package needs x86-64-v2, which includes
+  SSE4.2 and POPCNT. The Mac app requires Apple Silicon and macOS 14 or newer.
 - A GPU with a current Vulkan driver (Linux) or Direct3D 12 driver (Windows). The experimental
   Direct3D 11 renderer needs feature level 11.0 or newer.
 - A controller is recommended.
@@ -222,10 +231,21 @@ drivers, Android devices and the remaining creator acceptance projects need sepa
    data.
 5. Press **Play**.
 
+If Windows reports a missing `MSVCP140.dll`, `MSVCP140_ATOMIC_WAIT.dll` or `VCRUNTIME140.dll`, install the latest
+[Microsoft Visual C++ Redistributable for x64](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist).
+
 **Android (preview):** on an ARM64 phone with Android 10 or newer and Vulkan 1.1, download
 `TheSimpsonsGame-Recompiled-Android-arm64.apk` from the release and open it, allowing installs
 from your browser or file manager when Android asks. The app installs the game from your ISO or
 an already extracted folder, and offers later releases itself.
+
+**macOS (Apple Silicon):** extract `TheSimpsonsGame-Recompiled-macOS-arm64.zip` and open
+**The Simpsons Game Launcher.app**. Drop your Xbox 360 ISO onto the launcher or use its file
+picker. It installs to `~/Library/Application Support/simpsons`. The launcher and game run
+natively on ARM64 and the bundle includes the Metal graphics dependencies.
+
+The Windows and Linux launchers and the Android Play screen offer English and Spanish in
+launcher settings. The game uses its own language settings.
 
 On Steam Deck, use **Add to Steam** in the launcher from Desktop Mode, then find
 **The Simpsons Game (Recompiled)** under Steam's **Non-Steam Games** to play from Game Mode.
@@ -252,6 +272,24 @@ version had, so after it finishes and you restart, the new launcher offers to fi
 and installs what 0.0.7.0 added: the mod runtime's description, the Modkit and, on Linux, the
 launcher's own window. Until then the game plays, but mods cannot be enabled. In Steam Deck
 Game Mode this second step runs by itself on the first start.
+
+### Choosing a renderer
+
+**Settings → Graphics → Renderer** has three choices in every build, and the in-game menu has
+the same list under **Graphics**. Changing it needs a restart.
+
+| Renderer | What it does |
+|---|---|
+| **Native** (default, recommended) | Draws with your GPU's own render targets. |
+| **Legacy** | Emulates the Xbox 360's video memory in shaders. A fallback if something looks wrong on Native. Vulkan only. |
+| **Experimental** | Draws the scene with [matas234's renderer](https://github.com/matas234/TheSimpsonsGameRecomp). Vulkan and Direct3D 12. |
+
+The experimental renderer uses the same saves, settings and mods. Shadows, particles and parts of
+the HUD may look different or be missing. Anti-aliasing and the colour settings don't apply to it:
+it has its own 4x MSAA. Native keeps running underneath, so busy levels run slower: on a Steam
+Deck at 720p, Grand Theft Scratchy drops from 60 to about 22 FPS. Videos and loading screens use
+Native, and so does the whole game if the experimental renderer can't start on your graphics card
+or if Direct3D 11 is selected.
 
 **Windows ISO extractor.** The 0.0.7.0 packaging uses the unchanged 41,472-byte Win64 Release
 build from [XboxDev/extract-xiso](https://github.com/XboxDev/extract-xiso/releases/tag/build-202609111233),
@@ -336,8 +374,32 @@ check decoded the same 175 MiB in 342 ms, compared with 595 ms for the original 
 42% less measured decoding time. Windows and Android performance measurements are pending.
 
 **Image quality.** FXAA anti-aliasing is on by default for new installs and smooths the
-cel-shading outlines at little cost. A render scale of 2x or 3x supersamples the whole image, which
-gives the outlines their cleanest look.
+cel-shading outlines at little cost. **SMAA** finds the edges' shapes and blends only
+along them: the black ink lines stay dark and crisp where FXAA softens them, for about 0.65 ms
+more a frame than FXAA at 1x on the Steam Deck (about 2 ms more at 2x). A render scale of 2x or 3x supersamples the whole image, which gives the
+outlines their cleanest look; anti-aliasing adds little there.
+
+**Story videos.** The cutscene videos are 1280×720. At a render scale of 2x or more, **Upscale
+cutscenes** (launcher: Graphics; in game: Options > Recomp settings > Graphics; off by default)
+upscales their brightness plane to the full resolution with AMD FSR 1 (edge-adaptive
+upscaling, then sharpening by **Cutscene sharpening**) before the game draws them, so their ink
+lines stay crisp instead of being stretched; colour and timing are the game's own. It costs
+about 3 ms a frame at 2x on the Steam Deck while a video plays, and nothing at 1x or in play.
+
+**Widescreen.** With **Widescreen** on (launcher: Display; in game: Options > Recomp settings >
+Display), the game renders at the shape of its window: 1280×800 on the Steam Deck, wider on
+phones and ultrawide monitors. Wider screens show more at the sides and taller ones more above
+and below; nothing of the original view is cut. The HUD sits at the screen's edges; the menus,
+the save and achievement screens and the story videos keep their original 16:9 shape in the
+middle (with the paused game, or black, around them). Touch and mouse follow the menus, and two
+players get side-by-side views of the right shape. The shape is chosen when the game starts.
+The Xbox 360's video memory limits the picture's size, so very wide (or tall) screens get
+slightly fewer lines than 720 (a 20:9 phone renders 1520×680, a 21:9 monitor 1568×656); the
+render resolution setting scales it as usual. It is off by default and requires a restart.
+
+**Picture shape.** Without widescreen, the picture keeps its 16:9 shape, with black bars where the
+screen's is different. **Picture shape** (launcher: Display; in game: Options > Recomp settings >
+Display > Aspect ratio) can stretch it to the screen or show it as 16:9, 16:10, 21:9 or 4:3.
 
 **Steam Deck frame rates (0.0.7.0).** Measured on a Steam Deck LCD with the Linux package's
 default settings, except the frame rate (also in menus) unlocked and V-sync off, in a 1280×720
@@ -434,11 +496,20 @@ HUD and subtitles. These controls work while a level camera is running:
 | Zoom out, in | LB, RB | 1, 3 |
 | Reset zoom | Tap R3 | 2 |
 | Faster, slower | Hold A, X | Hold Shift, Ctrl |
+| Take a photo | D-pad down in photo mode | F10 (any time) |
+| Change the photo filter | D-pad left, right in photo mode | F11 |
 
-F6 and F8 can be rebound in the launcher's **Keyboard & mouse** section. In `simpsons.toml`,
+F6, F8, F10 and F11 can be rebound in the launcher's **Keyboard & mouse** section. In `simpsons.toml`,
 `freecam_speed` sets movement speed (5 by default), `freecam_hide_hud` controls HUD hiding in photo
 mode, and `freecam_game_follows` lets the game stream and cull from the free camera. Leaving a
 level releases the camera and its input lock.
+
+Photos are saved as PNG files at the render resolution (2560×1440 at 2x) in the `photos` folder of
+the user data folder; a notice on screen is cleared first and isn't in the photo.
+**Photo mode filter** (launcher: Graphics; in game: Options > Extras) chooses the look the photo mode
+starts with: None, Black and white, Sepia, Vintage (faded, warm, with grain), Noir, Vivid or Comic
+(printed colours with halftone dots). The filter shows only in photo mode and is in its photos.
+
 
 **Outlines and eyes.** The **Ink outlines** settings offer Hard (original), Soft and Off, a soft
 line strength slider, colour presets and a custom `RRGGBB` colour. **Characters' eyes** offers
@@ -448,6 +519,17 @@ to remove speckled shadows on eye whites. The settings are `ink_outlines`, `ink_
 the expected game data first and leaves an unsupported image untouched. Clean eyes and coloured
 outlines change shader microcode, so those variants are translated at runtime and can cause a
 first-use shader compilation pause. Black outlines retain the existing shader variants.
+**Lighting** (launcher: Lighting; in game: Options > Recomp settings > Graphics > Lighting;
+applied as you play) adjusts the game's own cel lighting as multiples of the original:
+**Character shadows** (`light_shadow_strength`, 0 to 3×: how dark the characters' shadows on the
+ground are), **Rim light** (`light_rim`, 0 to 4×: the light along the characters' edges) and
+**Scene light** (`light_scene`, 0.6 to 1.4×: the light on the scenery; characters keep their
+colours).
+**Line width** (`ink_line_weight`, 1× to 3×, applied as you play) widens the outlines:
+1× is the original one-pixel line, 2× gives bold cartoon outlines at any render scale (very fine
+details can fill in). The game's edge pass then samples farther, and in eight directions.
+**Sharp outlines** (`ink_line_sharp`, on by default, applied as you play) removes the grey blur
+around the lines at a render scale of 2× or more. At 1× the picture stays the original.
 
 **Character tessellation.** The launcher offers Off (the default), Low, Medium and High on
 Vulkan. It rounds supported skinned character meshes from their existing positions and normals,
@@ -456,7 +538,7 @@ GPU time. Unsupported shaders and meshes keep their original geometry; it does n
 to scenery or textures. This is experimental and has not been checked across the full campaign.
 The setting is `character_tessellation` and requires a restart.
 
-**Colour.** Vulkan offers Original (neutral), Vivid, Punchy, Soft and Custom looks. Custom exposes
+**Colour.** Original (neutral), Vivid, Punchy, Soft and Custom looks. Custom exposes
 vibrance, saturation, contrast and brightness. Vibrance raises muted colours more than vivid
 ones. The settings are `color_vibrance`, `color_saturation`, `color_contrast` and `color_brightness`;
 they require a restart. Colour grading shares the FXAA pass when it is enabled; without FXAA it
@@ -534,9 +616,8 @@ arming rates and intervals to the existing timer diagnostics.
   recovery and the Vulkan upload-memory fix still need measurements on Tensor and Snapdragon
   phones. The app requires a 4 KB memory-page kernel; rendering and suspend/resume need further
   testing. See [Android setup](android/README.md).
-- Full widescreen rendering is still in progress. Turning off letterboxing stretches the
-  original image. The development camera hook alone does not widen the game's render targets
-  or adapt its HUD and post-processing.
+- Widescreen is new and has been checked in Springfield, Neverquest and the menus, on Linux.
+  Windows and phones, and the rest of the campaign, still need play.
 
 ## Building from source
 
@@ -602,8 +683,9 @@ renderer, as the release builds do. Without PySide6 the launcher opens in your w
 
 ### macOS (Apple Silicon / Metal)
 
-Requirements: Apple Silicon Mac (ARM64), Xcode Command Line Tools (`AppleClang >= 16`), CMake 3.25
-or newer, Ninja, and Homebrew `vulkan-loader` + `molten-vk`.
+Building from source requires an Apple Silicon Mac with Xcode 26, CMake 3.25 or newer,
+Ninja, and Homebrew `vulkan-loader` and `molten-vk`. The release uses Xcode 26.3 and
+targets macOS 14.
 
 ```sh
 brew install cmake ninja vulkan-loader molten-vk
@@ -611,7 +693,8 @@ brew install cmake ninja vulkan-loader molten-vk
 git clone https://github.com/YesterMester/TheSimpsonsGameRecomp.git
 cd TheSimpsonsGameRecomp/simpsons
 cmake --preset mac-arm64-relwithdebinfo \
-      -DREXSDK_DIR="$PWD/../tools/rexglue-sdk"
+      -DREXSDK_DIR="$PWD/../tools/rexglue-sdk" \
+      -DREXGLUE_ENABLE_TRACY=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 cmake --build --preset mac-arm64-relwithdebinfo --target simpsons -j 6
 cd ..
 
@@ -623,9 +706,9 @@ cmake --build tools/extract-xiso/build
 # Launch the game from Terminal, or build a double-clickable macOS .app bundle
 ./Play-macOS.sh
 
-# Build standalone "The Simpsons Game.app" (prompts to select your Xbox 360 ISO on first run if game_data is missing)
-./tools/build_macos_app.sh
-open "The Simpsons Game.app"
+# Build the SwiftUI launcher bundle with a drag-and-drop ISO installer.
+./tools/macos-launcher/build-launcher.sh
+open "The Simpsons Game Launcher.app"
 ```
 
 Notes for macOS Apple Silicon:
@@ -731,7 +814,7 @@ the current tree; experimental and preview features keep the limits described ab
 - [x] Recomp settings, player assignment, achievements, debug tools and mod pages in the game's
   own menus, with mouse/touch interaction and per-player font-based button prompts.
 - [x] Two-player free roam in Springfield and optional native cutscene-skip confirmation.
-- [x] Free camera/photo mode, ink and eye controls, Vulkan character tessellation and colour
+- [x] Free camera/photo mode, ink and eye controls, Vulkan character tessellation, colour
   grading, image scaling, sharpening and texture filtering.
 - [x] Native Linux launcher, Steam Deck Gaming Mode handling, safer Steam shortcut creation,
   extractor provenance checks and a source-built Windows launcher bootloader.
@@ -752,8 +835,8 @@ the current tree; experimental and preview features keep the limits described ab
   checkpoints and cutscenes across all renderers, native Windows drivers and Android GPUs.
 - [ ] **Performance.** Reduce GPU work at 2x/3x and in two-player scenes, compilation hitches
   and long frame times. Extend measured high-FPS correctness across the campaign.
-- [ ] **Full widescreen.** Complete render-target sizing, HUD, menus, post-processing and movie
-  framing for wider aspect ratios. The camera/culling hook is only one part of this.
+- [x] **Widescreen.** The render targets, camera, HUD, menus and videos follow the screen's shape
+  (see [widescreen.md](simpsons/re/widescreen.md)).
 - [ ] **All controller artwork.** Replace button names baked into pictures and finish
   two-player HUD ownership checks beyond the implemented font-based prompts.
 - [ ] **Android qualification.** Measure sustained Tensor and Snapdragon performance, audio,
@@ -826,6 +909,15 @@ under the BSD 3-Clause License, as is the Xenia code it derives from. XenonRecom
   sound when there is no audio device, and giving a new game the progress of the episodes before
   its start episode. The launcher's collapsible settings sections also
   come from his fork, including remembered open sections and Expand all / Collapse all.
-- Everyone who has contributed code: Gabry179, awemancba, tronuo0 and anasalialamgir.
+- [matas234](https://github.com/matas234), for the experimental native renderer and gameplay
+  timing work. MatasValiunas found why the PlayStation button symbols disappeared.
+- [sobhanhadikhah](https://github.com/sobhanhadikhah), for Apple Silicon support and the SwiftUI launcher.
+- [Joakim31](https://github.com/Joakim31), for the Spanish launcher translation.
+- [Simon W. Jackson](https://github.com/simonwjackson), for RecompLauncher integration and the
+  ARM64 FFmpeg link fix.
+- Gabry179, awemancba, tronuo0 and anasalialamgir, for their code contributions.
 - The libraries the runtime is built with: SDL3, Dear ImGui, glslang, SPIRV-Tools, FFmpeg, spdlog,
-  fmt and Tracy.
+  fmt and Tracy, [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez, Jose I. Echevarria,
+  Belen Masia, Fernando Navarro and Diego Gutierrez for the SMAA option, and AMD
+  [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) for the
+  story video upscaling.

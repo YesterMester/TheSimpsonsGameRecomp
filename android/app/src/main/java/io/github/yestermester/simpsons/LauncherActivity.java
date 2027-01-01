@@ -149,7 +149,7 @@ public final class LauncherActivity extends Activity {
                     path = preferences.getString("ui_language", "en").equals("es")
                             ? "/index-es.html" : "/index.html";
                 }
-                if (path.contains("..") || path.contains("\\") || !request.getMethod().equals("GET")) {
+                if (!request.getMethod().equals("GET")) {
                     return emptyResponse(403, "Forbidden");
                 }
                 if (path.startsWith("/art/")) {
@@ -158,11 +158,18 @@ public final class LauncherActivity extends Activity {
                     try { return new WebResourceResponse("image/jpeg", null, new java.io.FileInputStream(picture)); }
                     catch (IOException error) { return emptyResponse(404, "Not Found"); }
                 }
-                String mime = path.endsWith(".html") ? "text/html" : path.endsWith(".ttf") ? "font/ttf" : path.endsWith(".js") ? "text/javascript" : "application/octet-stream";
+                String mime;
+                switch (path) {
+                    case "/index.html":
+                    case "/index-es.html": mime = "text/html"; break;
+                    case "/fonts/LuckiestGuy-Regular.ttf": mime = "font/ttf"; break;
+                    case "/launcher-language.js": mime = "text/javascript"; break;
+                    default: return emptyResponse(404, "Not Found");
+                }
                 try {
                     InputStream input = getAssets().open("launcher" + path);
                     Map<String, String> headers = new LinkedHashMap<>();
-                    headers.put("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src 'none'; object-src 'none'");
+                    headers.put("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'");
                     return new WebResourceResponse(mime, "UTF-8", 200, "OK", headers, input);
                 } catch (IOException error) { return emptyResponse(404, "Not Found"); }
             }

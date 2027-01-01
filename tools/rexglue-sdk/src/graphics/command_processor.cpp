@@ -781,6 +781,36 @@ void CommandProcessor::RestoreRegisters(uint32_t first_register, const uint32_t*
   }
 }
 
+namespace {
+
+// The 10-bit output of one PWL segment, as the swap's apply-gamma shader computes it.
+uint32_t PwlGammaOutput(const reg::DC_LUT_PWL_DATA& segment, uint32_t input) {
+  const uint32_t value = segment.base + ((segment.delta * (input & 7)) >> 3);
+  return std::min((value * 1023u + 32767u) / 65535u, 1023u);
+}
+
+}  // namespace
+
+const uint32_t* CommandProcessor::EvaluateGammaRamp(xenos::TextureFormat frontbuffer_format) {
+  const bool pwl = UsesPwlGammaRamp(frontbuffer_format);
+  for (uint32_t input = 0; input < 1024; ++input) {
+    uint32_t rgb[3];
+    if (pwl) {
+      for (uint32_t c = 0; c < 3; ++c) {
+        rgb[c] = PwlGammaOutput(gamma_ramp_pwl_rgb_[input >> 3][c], input);
+      }
+    } else {
+      // The table takes 8-bit input.
+      const reg::DC_LUT_30_COLOR& entry = gamma_ramp_256_entry_table_[(input * 255 + 511) / 1023];
+      rgb[0] = entry.color_10_red;
+      rgb[1] = entry.color_10_green;
+      rgb[2] = entry.color_10_blue;
+    }
+    evaluated_gamma_ramp_[input] = rgb[0] | (rgb[1] << 10) | (rgb[2] << 20);
+  }
+  return evaluated_gamma_ramp_;
+}
+
 void CommandProcessor::RestoreGammaRamp(const reg::DC_LUT_30_COLOR* new_gamma_ramp_256_entry_table,
                                         const reg::DC_LUT_PWL_DATA* new_gamma_ramp_pwl_rgb,
                                         uint32_t new_gamma_ramp_rw_component) {
@@ -2464,6 +2494,7 @@ bool CommandProcessor::PresentGuestFrame(uint32_t frontbuffer_ptr, uint32_t fron
   uint64_t swap_start_tick =
       wait_stats_interval > 0 ? rex::chrono::Clock::QueryHostTickCount() : 0;
   IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
+  TemporalEndFrame(frontbuffer_width, frontbuffer_height);
   if (wait_stats_interval > 0) {
     uint64_t swap_ticks = rex::chrono::Clock::QueryHostTickCount() - swap_start_tick;
     g_gpu_wait_stats.swap_ticks += swap_ticks;
@@ -3216,8 +3247,13 @@ bool CommandProcessor::SubmitDrawToBackend(reg::VGT_DRAW_INITIATOR vgt_draw_init
     if (register_file_->Get<reg::RB_MODECONTROL>().edram_mode == xenos::EdramMode::kCopy) {
       ++guest_progress_epoch_;
     }
+    TemporalBeforeDraw();
+    OverrideDrawConstants(draw_constants_saved_);
     draw_succeeded = IssueDraw(vgt_draw_initiator.prim_type, vgt_draw_initiator.num_indices,
                                indices, major_mode_explicit);
+    if (!draw_constants_saved_.empty()) {
+      RestoreDrawConstants(draw_constants_saved_);
+    }
     if (g_pm4_replay_depth) {
       g_pm4_census.replay_draw_ticks +=
           rex::chrono::Clock::QueryHostTickCount() - census_draw_start_tick;

@@ -43,7 +43,9 @@
 REXCVAR_DEFINE_BOOL(in_game_settings, true, "Game", "Recomp settings and player assignment in Options")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
-REXCVAR_DEFINE_STRING(visual_style, "cartoon", "GPU",
+// The preset chosen last. The settings it stands for are saved on their own, so
+// this has to start as the look those have by default.
+REXCVAR_DEFINE_STRING(visual_style, "original", "GPU",
                       "Visual style preset: cartoon (Simpsons TV show cel-shaded look) or original");
 
 REX_EXTERN(__imp__sub_823A4890);
@@ -84,6 +86,7 @@ enum class Page {
   kPlayer2,
   kCharacters,
   kColour,
+  kLighting,
   kExtras,
   kSaves,
   kMods,
@@ -467,6 +470,7 @@ class GameMenu final : public rex::ui::WindowInputListener {
       graphics_->command_processor()->SetDesiredSwapPostEffect(
           value == "fxaa"           ? CP::SwapPostEffect::kFxaa
           : value == "fxaa_extreme" ? CP::SwapPostEffect::kFxaaExtreme
+          : value == "smaa"         ? CP::SwapPostEffect::kSmaa
                                     : CP::SwapPostEffect::kNone);
     } else if (apply == Apply::kPresenter && graphics_) {
       window_->app_context().CallInUIThread([graphics = graphics_, alive = alive_, name, value] {
@@ -486,8 +490,12 @@ class GameMenu final : public rex::ui::WindowInputListener {
       return;
     changed_[name] = pending_save_[name] = value;
     if (name == "resolution_scale") {
-      changed_["draw_resolution_scale_x"] = pending_save_["draw_resolution_scale_x"] = value;
-      changed_["draw_resolution_scale_y"] = pending_save_["draw_resolution_scale_y"] = value;
+      // Explicit per-axis values take priority over the shared render scale.
+      // Clear any overrides when the player chooses a new uniform scale.
+      for (const auto* axis : {"draw_resolution_scale_x", "draw_resolution_scale_y"}) {
+        if (rex::cvar::HasNonDefaultValue(axis))
+          pending_save_[axis] = "1";
+      }
     }
     if (name == "visual_style") {
       const bool cartoon = (value == "cartoon");
@@ -582,7 +590,7 @@ class GameMenu final : public rex::ui::WindowInputListener {
       return Page::kPlayers;
     if (page == Page::kBindings)
       return Page::kControls;
-    if (page == Page::kCharacters || page == Page::kColour)
+    if (page == Page::kCharacters || page == Page::kColour || page == Page::kLighting)
       return Page::kGraphics;
     return Page::kPC;
   }
@@ -590,6 +598,9 @@ class GameMenu final : public rex::ui::WindowInputListener {
     page_ = page;
     offset_ = 0;
     Rebuild();
+  }
+  bool IsVulkan() const {
+    return graphics_ && graphics_->name().find("Vulkan") != std::string::npos;
   }
   void Link(const char* label, Page page) {
     Row row;
@@ -647,6 +658,10 @@ class GameMenu final : public rex::ui::WindowInputListener {
         if (modkit_game::Active()) Link("Mods", Page::kMods);
         Toggle("Skip intro logos", "skip_intro", Apply::kGame);
         Toggle("Skip cutscenes", "cutscene_skip", Apply::kGame);
+        Select("Photo filter", "photo_filter",
+               "none|None;bw|Black and white;sepia|Sepia;vintage|Vintage;noir|Noir;"
+               "vivid|Vivid;comic|Comic",
+               Apply::kGame);
         // Achievements need an active save; Debug menu is always reachable.
         if (game_ui::InGame()) {
           ScreenLink("Achievements", game_ui::Screen::kAchievements);
@@ -695,19 +710,6 @@ class GameMenu final : public rex::ui::WindowInputListener {
         }
         break;
       case Page::kPC:
-        Select("Frame rate", "frame_rate",
-               "30|30 FPS;60|60 FPS;90|90 FPS;120|120 FPS;144|144 FPS;165|165 FPS;240|240 FPS;0|Unlimited",
-               Apply::kGame);
-        Select("Resolution", "resolution",
-               "|720p (Default);720p|1280x720 (720p);1080p|1920x1080 (1080p);1440p|2560x1440 (1440p);4k|3840x2160 (4K)",
-               Apply::kRestart);
-        Select("Render resolution", "resolution_scale",
-               "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
-        Select("Aspect ratio", "present_aspect_ratio",
-               "auto|Auto (Monitor);fill|Fit to Screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
-               Apply::kPresenter);
-        Select("Visual style", "visual_style",
-               "cartoon|Simpsons Cartoon;original|Original", Apply::kRestart);
         Link("Graphics", Page::kGraphics);
         Link("Display", Page::kDisplay);
         Link("Sound", Page::kAudio);
@@ -716,17 +718,19 @@ class GameMenu final : public rex::ui::WindowInputListener {
 #endif
         Link("Players", Page::kPlayers);
         Toggle("Cheats", "cheats", Apply::kGame);
-        ScreenLink("Debug menu", game_ui::Screen::kDebugMenu);
-        rows_.push_back(Row{.label = "Exit application", .action = Action::kExit});
         break;
       case Page::kSaves:
         break;
       case Page::kGraphics:
 #if REX_PLATFORM_WIN32
-        Select("Renderer", "gpu",
-               "|Automatic;vulkan|Vulkan;d3d12|Direct3D 12;d3d11|Direct3D 11 (experimental)",
+        // Short names: a row that doesn't fit wraps into the next one.
+        Select("Graphics API", "gpu",
+               "|Automatic;vulkan|Vulkan;d3d12|Direct3D 12;d3d11|Direct3D 11",
                Apply::kRestart);
 #endif
+        Select("Renderer", "render_target_path_vulkan",
+               "native|Native (default);fsi|Legacy;experimental|Experimental",
+               Apply::kRestart);
         Select("Render resolution", "resolution_scale",
                "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
         Select("Visual style", "visual_style",
@@ -734,22 +738,24 @@ class GameMenu final : public rex::ui::WindowInputListener {
         Toggle("GPU API calls", "native_gpu_calls", Apply::kRestart);
         Select("Texture filtering", "anisotropic_override",
                "-1|Original;0|Off;2|2x;3|4x;4|8x;5|16x", Apply::kGpu);
-        Select("Anti-aliasing", "swap_post_effect", "none|Off;fxaa|FXAA;fxaa_extreme|FXAA extreme",
+        Select("Anti-aliasing", "swap_post_effect",
+               "none|Off;fxaa|FXAA;fxaa_extreme|FXAA extreme;smaa|SMAA",
                Apply::kSwap);
         Select("Image scaling", "present_effect", "bilinear|Bilinear;cas|CAS;fsr|FSR 1",
                Apply::kPresenter);
         Slider("CAS sharpness", "present_cas_additional_sharpness", 0, 1, .05f, Apply::kPresenter);
         Slider("FSR softness", "present_fsr_sharpness_reduction", 0, 2, .05f, Apply::kPresenter);
-        if (graphics_ && graphics_->name().find("Vulkan") != std::string::npos) {
-          Link("Characters", Page::kCharacters);
-          Link("Colour", Page::kColour);
-        }
+        Toggle("Cutscene upscaling", "video_upscaling", Apply::kGpu);
+        Slider("Cutscene sharpness", "video_upscaling_sharpness", 0, 1, .05f, Apply::kGpu);
+        Link("Characters", Page::kCharacters);
+        Link("Colour", Page::kColour);
+        Link("Lighting", Page::kLighting);
         break;
       case Page::kDisplay:
 #if !REX_PLATFORM_ANDROID
         Toggle("Fullscreen", "fullscreen", Apply::kWindow);
         Select("Aspect ratio", "present_aspect_ratio",
-               "auto|Auto (Monitor);fill|Fit to Screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
+               "auto|Automatic;fill|Stretch to screen;16:9|16:9;16:10|16:10;21:9|21:9;4:3|4:3",
                Apply::kPresenter);
         Select("Resolution", "resolution",
                "|720p (Default);720p|1280x720 (720p);1080p|1920x1080 (1080p);1440p|2560x1440 (1440p);4k|3840x2160 (4K)",
@@ -761,6 +767,8 @@ class GameMenu final : public rex::ui::WindowInputListener {
         Select("Menu frame rate", "menu_frame_rate",
                "30|30 FPS;60|60 FPS;90|90 FPS;120|120 FPS;0|Match gameplay", Apply::kGame);
         Toggle("V-sync", "vsync", Apply::kRestart);
+        Toggle("Widescreen", "widescreen", Apply::kRestart);
+        Slider("Field of view", "field_of_view", .8f, 1.5f, .05f, Apply::kGame);
         Toggle("Keep image proportions", "present_letterbox", Apply::kPresenter);
         break;
       case Page::kAudio:
@@ -770,11 +778,15 @@ class GameMenu final : public rex::ui::WindowInputListener {
         Toggle("Always show subtitles", "subtitles", Apply::kGame);
         break;
       case Page::kCharacters:
-        Select("Character smoothing", "character_tessellation",
-               "off|Off;low|Low;medium|Medium;high|High", Apply::kRestart);
+        if (IsVulkan()) {
+          Select("Character smoothing", "character_tessellation",
+                 "off|Off;low|Low;medium|Medium;high|High", Apply::kRestart);
+        }
         Select("Ink outlines", "ink_outlines", "original|Original;soft|Soft;off|Off",
                Apply::kRestart);
         Slider("Outline strength", "ink_outline_strength", 0, 1, .05f, Apply::kRestart);
+        Slider("Outline width", "ink_line_weight", 1, 3, .25f, Apply::kGpu);
+        Toggle("Sharp outlines", "ink_line_sharp", Apply::kGpu);
         Select("Eye shading", "eye_shading", "clean|Clean;original|Original", Apply::kRestart);
         break;
       case Page::kColour:
@@ -782,6 +794,11 @@ class GameMenu final : public rex::ui::WindowInputListener {
         Slider("Vibrance", "color_vibrance", -1, 1, .05f, Apply::kRestart);
         Slider("Contrast", "color_contrast", .5f, 1.5f, .05f, Apply::kRestart);
         Slider("Brightness", "color_brightness", -.25f, .25f, .025f, Apply::kRestart);
+        break;
+      case Page::kLighting:
+        Slider("Character shadows", "light_shadow_strength", 0, 3, .25f, Apply::kGpu);
+        Slider("Rim light", "light_rim", 0, 4, .25f, Apply::kGpu);
+        Slider("Scene light", "light_scene", .6f, 1.4f, .05f, Apply::kGpu);
         break;
       case Page::kControls:
         Toggle("Keyboard and mouse", "mnk_mode", Apply::kInput);
@@ -829,6 +846,9 @@ class GameMenu final : public rex::ui::WindowInputListener {
       case Page::kPlayers:
         Link("Player 1", Page::kPlayer1);
         Link("Player 2", Page::kPlayer2);
+        Select("Camera deadzone", "camera_deadzone",
+               "-1|Original;0|0%;5|5%;10|10%;15|15%;20|20%;25|25%;30|30%;40|40%;50|50%;"
+               "60|60%;70|70%;80|80%;90|90%", Apply::kGame);
         Toggle("Two players in Springfield", "freeroam_coop", Apply::kRestart);
         break;
       case Page::kPlayer1:
@@ -898,7 +918,7 @@ class GameMenu final : public rex::ui::WindowInputListener {
     constexpr const char* titles[] = {"Options",  "Recomp settings",    "Graphics",     "Display",
                                       "Sound",    "Keyboard and mouse", "Key bindings", "Players",
                                       "Player 1", "Player 2",           "Characters",   "Colour",
-                                      "Extras",   "Saves", "Mods", "Mod settings"};
+                                      "Lighting", "Extras",   "Saves", "Mods", "Mod settings"};
     static_assert(std::size(titles) == size_t(Page::kModPage) + 1);
     if (title_) {
       std::string title = titles[size_t(page_)];

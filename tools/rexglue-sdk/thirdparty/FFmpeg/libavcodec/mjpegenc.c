@@ -245,7 +245,7 @@ static int alloc_huffman(MpegEncContext *s)
     };
 
     // Make sure we have enough space to hold this frame.
-    num_mbs = s->mb_width * s->mb_height;
+    num_mbs = (size_t)s->mb_width * s->mb_height;
     num_blocks = num_mbs * blocks_per_mb;
     num_codes = num_blocks * 64;
 

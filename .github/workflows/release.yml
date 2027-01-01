@@ -1,10 +1,7 @@
 name: Release (manual)
 
-# Manual, button-triggered release build for Windows + Linux.
-#
-# Builds the recompiled game (simpsons[.exe]), the extract-xiso installer tool,
-# and the launcher (a standalone .exe on Windows), then uploads them to a DRAFT
-# GitHub release for you to review before publishing.
+# Build review packages for Windows, Linux, Android and Apple Silicon.
+# A GitHub release is created only when explicitly selected.
 #
 # You must own The Simpsons Game (Xbox 360). No game assets are built or shipped;
 # players install content from their own legally-owned ISO via the launcher.
@@ -15,23 +12,33 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.0.7.1)"
+        description: "Release tag (e.g. v0.0.7.2)"
         required: true
-        default: "v0.0.7.1"
+        default: "v0.0.7.2"
+      security_only:
+        description: "Run the security review without building the packages"
+        type: boolean
+        default: false
+      assemble_release:
+        description: "Create a GitHub release from the verified packages"
+        type: boolean
+        default: false
       draft:
         description: "Create the GitHub release as a draft"
         type: boolean
         default: true
 
 permissions:
-  contents: write   # needed to create the release
+  contents: read
 
 env:
   LLVM_VERSION: "20.1.8"
+  RELEASE_TAG: ${{ inputs.tag }}
 
 jobs:
   checks:
     name: Release preparation checks
+    if: ${{ !inputs.security_only }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -40,6 +47,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Validate release tag
+        run: |
+          python3 -c 'import os, re, sys; sys.exit(not re.fullmatch(r"v?[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?", os.environ["RELEASE_TAG"]))'
       - name: Check updates, installed settings and Steam shortcuts
         run: |
           python3 tools/bench/launcher_patch_check.py
@@ -50,6 +60,66 @@ jobs:
         run: |
           python3 -m unittest discover -s modkit/tests -p 'test_*.py'
           python3 tools/bench/native_progress_check.py
+
+  security:
+    name: Security review (${{ matrix.language }}${{ matrix.suffix }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # One runner can't read all the native sources in time: split them.
+          - language: c-cpp
+            suffix: ', engine and tools'
+            artifact: security-c-cpp
+            config: '{"paths-ignore":["simpsons/generated/**","**/thirdparty/**"]}'
+          - language: c-cpp
+            suffix: ', FFmpeg'
+            artifact: security-ffmpeg
+            config: '{"paths":["tools/rexglue-sdk/thirdparty/FFmpeg/**"]}'
+          - language: c-cpp
+            suffix: ', SDL'
+            artifact: security-sdl
+            config: '{"paths":["tools/rexglue-sdk/thirdparty/sdl3/**"]}'
+          - language: c-cpp
+            suffix: ', SPIR-V tools'
+            artifact: security-spirv-tools
+            config: '{"paths":["tools/rexglue-sdk/thirdparty/spirv-tools/**"]}'
+          - language: c-cpp
+            suffix: ', SIMDe'
+            artifact: security-simde
+            config: '{"paths":["**/thirdparty/simde/**"]}'
+          - language: c-cpp
+            suffix: ', other dependencies'
+            artifact: security-dependencies
+            config: '{"paths":["**/thirdparty/**"],"paths-ignore":["tools/rexglue-sdk/thirdparty/FFmpeg/**","tools/rexglue-sdk/thirdparty/sdl3/**","tools/rexglue-sdk/thirdparty/spirv-tools/**","**/thirdparty/simde/**"]}'
+          - language: python
+          - language: java-kotlin
+          - language: javascript-typescript
+          - language: actions
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          queries: ${{ matrix.language == 'c-cpp' && 'security-extended' || 'security-and-quality' }}
+          # The handwritten code and every vendored library, without the generated
+          # translation of the game.
+          config: ${{ matrix.config || '{}' }}
+      - uses: github/codeql-action/analyze@v4
+        with:
+          output: sarif
+          upload: never
+          upload-database: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact || format('security-{0}', matrix.language) }}
+          path: sarif/*.sarif
+          if-no-files-found: error
 
   # ---------------------------------------------------------------- Shaders
   # The shader set for Windows packages: every shader translated ahead of
@@ -87,7 +157,9 @@ jobs:
   windows:
     name: Windows x64 ${{ matrix.march }} (clang / Vulkan + D3D12 + D3D11)
     needs: shaders
-    runs-on: windows-latest
+    # Pinned: windows-latest moves to newer Visual Studio releases, whose C++
+    # library refuses the Clang version the game is built with.
+    runs-on: windows-2022
     strategy:
       matrix:
         include:
@@ -125,6 +197,7 @@ jobs:
             -DSIMPSONS_MODKIT_TOOLS=ON `
             -DREXGLUE_USE_D3D11=ON `
             -DREXGLUE_ENABLE_LTO=ON `
+            -DREXGLUE_ENABLE_TRACY=OFF `
             -DSIMPSONS_X86_MARCH=${{ matrix.march }} `
             "-DCMAKE_C_FLAGS=-march=${{ matrix.march }}" "-DCMAKE_CXX_FLAGS=-march=${{ matrix.march }}"
 
@@ -155,7 +228,7 @@ jobs:
           # The packaged launcher must know exactly which release it is,
           # otherwise its update checker compares a stale hardcoded VERSION
           # against this very release and nags "update available" forever.
-          $v = "${{ inputs.tag }}".TrimStart("vV")
+          $v = $env:RELEASE_TAG.TrimStart("vV")
           $py = "launcher/launcher.py"
           $src = Get-Content $py -Raw
           # No trailing $ anchor: .NET's (?m)$ matches before \n but not
@@ -182,10 +255,10 @@ jobs:
           # prebuilt bootloader that this step was meant to replace.
           python -m pip install --force-reinstall --no-cache-dir --no-binary pyinstaller "pyinstaller==6.22.3"
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          python -m pip install PySide6
+          python -m pip install PySide6 "certifi==2026.11.20"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-          $v = "${{ inputs.tag }}".TrimStart("vV")
+          $v = $env:RELEASE_TAG.TrimStart("vV")
           $nums = @($v.Split(".") | ForEach-Object { $d = $_ -replace "[^0-9]", ""; if ($d) { [int]$d } else { 0 } })
           while ($nums.Count -lt 4) { $nums += 0 }
           $vt = ($nums[0..3] -join ", ")
@@ -210,6 +283,7 @@ jobs:
           Set-Content version_info.txt -Value $info -Encoding utf8
 
           pyinstaller --noconfirm --onefile --windowed --noupx --name simpsons-launcher `
+            --collect-data certifi --copy-metadata certifi `
             --version-file version_info.txt --add-data "launcher/ui;ui" launcher/launcher.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
@@ -241,6 +315,7 @@ jobs:
           $bd = "simpsons/out/build/win-amd64-relwithdebinfo"
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item "$bd/simpsons.exe"                 release/
+          Copy-Item "recomplauncher.json"              release/
           # The launcher reads this beside the game to know that it can
           # load mods; without it mods cannot be enabled.
           Copy-Item "$bd/simpsons-modkit.json"         release/
@@ -285,7 +360,7 @@ jobs:
           # Fail here, not for a player after download, if a required file
           # never made it into the package (Copy-Item on a non-matching
           # wildcard is silent, so this is the only real check we get).
-          $required = @("simpsons.exe", "simpsons-modkit.json", "modkit_streams.exe", "extract-xiso.exe", "simpsons-launcher.exe", "simpsons-modkit.exe", "ffmpeg.exe", "rexruntimerd.dll", "build_variant.txt", "LICENSE")
+          $required = @("simpsons.exe", "recomplauncher.json", "simpsons-modkit.json", "modkit_streams.exe", "extract-xiso.exe", "simpsons-launcher.exe", "simpsons-modkit.exe", "ffmpeg.exe", "rexruntimerd.dll", "build_variant.txt", "LICENSE")
           $required += @("extract-xiso-runtime/extract-xiso.exe", "extract-xiso-runtime/VCRUNTIME140.dll", "extract-xiso-source.json", "licenses/extract-xiso/LICENSE.TXT")
           $required += (Get-ChildItem "$bd" -Filter "*.dll" -Name -ErrorAction SilentlyContinue)
           $required += (Get-ChildItem "tools/rexglue-sdk/out/win-amd64" -Filter "*.dll" -Name -ErrorAction SilentlyContinue)
@@ -296,7 +371,41 @@ jobs:
             exit 1
           }
 
-          Compress-Archive -Path release/* -DestinationPath "TheSimpsonsGame-Recompiled-Windows-x64${{ matrix.suffix }}.zip" -Force
+      - name: Start the packaged Windows runtime and launcher
+        shell: pwsh
+        run: |
+          python -c "import ctypes, pathlib; ctypes.WinDLL(str(pathlib.Path('release/rexruntimerd.dll').resolve()), winmode=0x1100)"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $smoke = Join-Path $env:RUNNER_TEMP "launcher smoke"
+          New-Item -ItemType Directory -Force $smoke | Out-Null
+          Copy-Item release/simpsons-launcher.exe, release/build_variant.txt $smoke
+          $launcher = Start-Process -FilePath "$smoke/simpsons-launcher.exe" -WorkingDirectory $smoke -PassThru
+          $log = "$smoke/launcher.log"
+          try {
+            $deadline = (Get-Date).AddSeconds(90)
+            do {
+              Start-Sleep -Milliseconds 500
+              $startup = if (Test-Path $log) { Get-Content $log -Raw } else { "" }
+              if ($launcher.HasExited) { throw "The packaged launcher exited during startup." }
+              if ($startup -match "native window unavailable") { throw "The packaged Qt launcher fell back to the browser." }
+            } until ($startup -match "native launcher window opened" -or (Get-Date) -ge $deadline)
+            $server = [regex]::Match($startup, 'serving (http://127\.0\.0\.1:\d+/)')
+            if ($startup -notmatch "native launcher window opened" -or -not $server.Success) {
+              throw "The packaged launcher did not open its native window and local server."
+            }
+            $page = Invoke-WebRequest -Uri $server.Groups[1].Value -TimeoutSec 10
+            if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'id="rendererwarning"') {
+              throw "The packaged launcher did not serve the current Play page."
+            }
+          } finally {
+            if (Test-Path $log) { Get-Content $log }
+            if (Test-Path "$smoke/launcher_native_error.log") { Get-Content "$smoke/launcher_native_error.log" }
+            if (-not $launcher.HasExited) { taskkill /PID $launcher.Id /T /F | Out-Null }
+          }
+
+      - name: Archive the verified package
+        shell: pwsh
+        run: Compress-Archive -Path release/* -DestinationPath "TheSimpsonsGame-Recompiled-Windows-x64${{ matrix.suffix }}.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
@@ -344,6 +453,7 @@ jobs:
             -DSIMPSONS_MODKIT_TOOLS=ON \
             -DSDL_DBUS=ON \
             -DREXGLUE_ENABLE_LTO=ON \
+            -DREXGLUE_ENABLE_TRACY=OFF \
             -DSIMPSONS_X86_MARCH=${{ matrix.march }} \
             "-DCMAKE_C_FLAGS=-march=${{ matrix.march }}" "-DCMAKE_CXX_FLAGS=-march=${{ matrix.march }}"
 
@@ -359,6 +469,12 @@ jobs:
             --output "$RUNNER_TEMP/camera-input-check"
           python3 tools/bench/physics_keyframes_check.py --cxx clang++-20 \
             --output "$RUNNER_TEMP/physics-keyframes-check"
+          python3 tools/bench/culling_check.py --cxx clang++-20 \
+            --output "$RUNNER_TEMP/culling-check"
+          for check in avatar_motion audio_playback prompt_geometry present_aspect; do
+            clang++-20 -std=c++20 -Itools/rexglue-sdk/include -Isimpsons/src "tools/bench/${check}_check.cpp" -o "$RUNNER_TEMP/$check"
+            "$RUNNER_TEMP/$check"
+          done
 
       - name: Check native GPU hooks in the linked Linux executable
         run: |
@@ -378,7 +494,7 @@ jobs:
         run: |
           # Same reason as the Windows job: the shipped launcher must report
           # this release's own version or it will offer itself as an update.
-          v="${{ inputs.tag }}"
+          v="$RELEASE_TAG"
           v="${v#v}"; v="${v#V}"
           sed -i "s/^VERSION = \".*\"/VERSION = \"$v\"/" launcher/launcher.py
           grep -q "^VERSION = \"$v\"" launcher/launcher.py || {
@@ -390,7 +506,8 @@ jobs:
         run: |
           bd="simpsons/out/build/linux-amd64-relwithdebinfo"
           mkdir -p release
-          cp "$bd/simpsons" release/
+          cp "$bd/simpsons" recomplauncher.json release/
+          install -m 755 tools/launcher/simpsons-direct.sh release/simpsons-direct.sh
           # The launcher reads this beside the game to know that it can
           # load mods; without it mods cannot be enabled.
           cp "$bd/simpsons-modkit.json" release/
@@ -454,6 +571,8 @@ jobs:
           chmod +x release/Modkit.sh release/launcher/simpsons-modkit.sh
           test -x release/launcher/simpsons-modkit
           test -x release/modkit_streams
+          test -s release/recomplauncher.json
+          test -x release/simpsons-direct.sh
           test -s release/simpsons-modkit.json
           test -f release/launcher/ui/modules/mod_packages.py
           test -f release/launcher/ui/modules/xiso_extract.py
@@ -491,13 +610,6 @@ jobs:
     name: Android ARM64 (release APK)
     needs: checks
     runs-on: ubuntu-24.04
-    env:
-      RECOMP_ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
-      RECOMP_ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
-      RECOMP_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
-      # The certificate every released APK has used (0.0.7.0 onward). Installed
-      # copies only update from an APK signed with it; check_apk.py pins it.
-      RECOMP_ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
     steps:
       - uses: actions/checkout@v4
       - name: Version matches the release tag
@@ -512,13 +624,33 @@ jobs:
           if name != tag:
               raise SystemExit(f'android/app/build.gradle has versionName {name}, but the release tag is {tag}')
           PY
-      # The runner context is not available in a job's env, only in its steps.
-      - name: Signing key location
-        run: echo "RECOMP_ANDROID_SIGNING_STORE_FILE=$RUNNER_TEMP/simpsons-release.keystore" >> "$GITHUB_ENV"
-      - name: Prepare the signing key
-        env:
-          SIGNING_STORE_BASE64: ${{ secrets.ANDROID_SIGNING_STORE_BASE64 }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      # Its default packages are "tools platform-tools", and current SDK
+      # repositories no longer have "tools": sdkmanager then fails before the build.
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - name: Install native build tools
         run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build glslang-tools
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
+      - name: Build and verify the release APK
+        env:
+          ANDROID_BUILD_JOBS: '4'
+          SIGNING_STORE_BASE64: ${{ secrets.ANDROID_SIGNING_STORE_BASE64 }}
+          RECOMP_ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          RECOMP_ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          RECOMP_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+          # The certificate every released APK has used (0.0.7.0 onward). Installed
+          # copies only update from an APK signed with it; check_apk.py pins it.
+          RECOMP_ANDROID_SIGNING_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
+        run: |
+          export RECOMP_ANDROID_SIGNING_STORE_FILE="$RUNNER_TEMP/simpsons-release.keystore"
+          trap 'rm -f "$RECOMP_ANDROID_SIGNING_STORE_FILE"' EXIT
           python3 - <<'PY'
           import base64, os
           from pathlib import Path
@@ -532,24 +664,7 @@ jobs:
               os.chmod(path, 0o600)
               stream.write(base64.b64decode(os.environ['SIGNING_STORE_BASE64'], validate=True))
           PY
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      # Its default packages are "tools platform-tools", and current SDK
-      # repositories no longer have "tools": sdkmanager then fails before the build.
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools
-      - name: Install native build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build glslang-tools
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
-      - name: Build and verify the release APK
-        env:
-          ANDROID_BUILD_JOBS: '4'
-        run: |
+          unset SIGNING_STORE_BASE64
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
           tools/android/build.sh release
           python3 tools/android/check_apk.py android/app/build/outputs/apk/release/app-release.apk \
@@ -562,20 +677,95 @@ jobs:
           name: android-arm64
           path: TheSimpsonsGame-Recompiled-Android-arm64.apk
           if-no-files-found: error
-      - name: Remove the temporary signing key
-        if: always()
+
+  # ---------------------------------------------------------------- macOS
+  macos:
+    name: macOS Apple Silicon (Metal via MoltenVK)
+    needs: checks
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 26 for C++20 stop tokens
         run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          Path(os.environ['RECOMP_ANDROID_SIGNING_STORE_FILE']).unlink(missing_ok=True)
-          PY
+          sudo xcode-select --switch /Applications/Xcode_26.3.app
+          xcodebuild -version
+          printf '#include <thread>\nint main() { std::jthread thread([](std::stop_token) {}); }\n' |
+            xcrun clang++ -target arm64-apple-macosx14.0 -std=c++20 -x c++ - -o "$RUNNER_TEMP/check-jthread"
+          "$RUNNER_TEMP/check-jthread"
+      - uses: actions/checkout@v4
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 6802bb4733b63ed5efd3adb308a6c885ef180ea1 # vulkan-sdk-1.4.363.0
+          path: .build-deps/vulkan-headers
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: KhronosGroup/Vulkan-Loader
+          ref: fa218055ff4948b159f31d43f800c808a13d51df # vulkan-sdk-1.4.363.0
+          path: .build-deps/vulkan-loader
+          persist-credentials: false
+      - name: Build the Vulkan loader for macOS 14 and install MoltenVK
+        run: |
+          test "$(uname -m)" = arm64
+          brew install molten-vk
+          cmake -S .build-deps/vulkan-headers -B "$RUNNER_TEMP/vulkan-headers-build" -G Ninja \
+            -DVULKAN_HEADERS_ENABLE_TESTS=OFF -DVULKAN_HEADERS_ENABLE_MODULE=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/vulkan-headers"
+          cmake --install "$RUNNER_TEMP/vulkan-headers-build"
+          cmake -S .build-deps/vulkan-loader -B "$RUNNER_TEMP/vulkan-loader-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0 -DCMAKE_INSTALL_NAME_DIR=@rpath \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/vulkan-loader" -DCMAKE_INSTALL_LIBDIR=lib \
+            -DVulkanHeaders_DIR="$RUNNER_TEMP/vulkan-headers/share/cmake/VulkanHeaders" -DBUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/vulkan-loader-build" --parallel 3
+          cmake --install "$RUNNER_TEMP/vulkan-loader-build"
+          test -f "$RUNNER_TEMP/vulkan-loader/lib/libvulkan.1.dylib"
+      - name: Check the native SwiftUI launcher
+        run: swiftc -target arm64-apple-macosx14.0 -typecheck tools/macos-launcher/LauncherMain.swift
+      - name: Configure and build
+        working-directory: simpsons
+        run: |
+          cmake --preset mac-arm64-relwithdebinfo \
+            -DREXSDK_DIR="$GITHUB_WORKSPACE/tools/rexglue-sdk" \
+            -DREXGLUE_ENABLE_TRACY=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build --preset mac-arm64-relwithdebinfo --target simpsons --parallel 3
+      - name: Package and verify the application
+        run: |
+          base="$RUNNER_TEMP/The Simpsons Game.app"
+          app="$RUNNER_TEMP/The Simpsons Game Launcher.app"
+          MACOS_VULKAN_LOADER="$RUNNER_TEMP/vulkan-loader/lib/libvulkan.1.dylib" tools/build_macos_app.sh "$base"
+          MACOS_BASE_APP="$base" tools/macos-launcher/build-launcher.sh "$app"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${RELEASE_TAG#v}" "$app/Contents/Info.plist"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          plutil -lint "$app/Contents/Info.plist"
+          for binary in MacOS/TheSimpsonsGameLauncher MacOS/simpsons MacOS/extract-xiso Frameworks/librexruntimerd.dylib \
+            Frameworks/libvulkan.1.dylib Frameworks/libMoltenVK.dylib; do
+            lipo "$app/Contents/$binary" -verify_arch arm64
+            otool -L "$app/Contents/$binary"
+            minimum="$(xcrun vtool -arch arm64 -show-build "$app/Contents/$binary" | awk '$1 == "minos" {print $2}')"
+            python3 -c 'import sys; sys.exit(0 if sys.argv[1] and tuple(map(int, sys.argv[1].split("."))) <= (14, 0, 0) else "Incompatible macOS minimum: " + sys.argv[1])' "$minimum"
+          done
+          ditto -c -k --keepParent "$app" TheSimpsonsGame-Recompiled-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: TheSimpsonsGame-Recompiled-macOS-arm64.zip
+          if-no-files-found: error
 
   # ---------------------------------------------------------------- Release
   release:
     name: GitHub release (latest, non-prerelease)
-    needs: [windows, linux, android]
+    if: >-
+      !cancelled() && inputs.assemble_release &&
+      needs.windows.result == 'success' && needs.linux.result == 'success' &&
+      needs.android.result == 'success' && needs.macos.result == 'success' &&
+      needs.security.result == 'success'
+    needs: [windows, linux, android, macos, security]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
     steps:
       # Only the release notes are needed from the repository.
       - uses: actions/checkout@v4
@@ -593,11 +783,16 @@ jobs:
           name: android-arm64
           path: artifacts/android-arm64
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-arm64
+          path: artifacts/macos-arm64
+
       # Always a full release marked "latest" on publish — never a prerelease.
       # The launcher's update checker uses /releases/latest, which ignores
       # prereleases entirely, so a prerelease would be invisible to players.
       - name: Create release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ inputs.tag }}
           target_commitish: ${{ github.sha }}
@@ -613,7 +808,7 @@ jobs:
       # The release now holds its own copy of the zips, so drop the transient
       # workflow artifacts to keep storage clean.
       - name: Delete build artifacts
-        uses: geekyeggo/delete-artifact@v5
+        uses: geekyeggo/delete-artifact@f275313e70c08f6120db482d7a6b98377786765b # v5
         with:
           name: |
             native-shaders
@@ -622,3 +817,4 @@ jobs:
             linux-x64
             linux-x64-noavx2
             android-arm64
+            macos-arm64

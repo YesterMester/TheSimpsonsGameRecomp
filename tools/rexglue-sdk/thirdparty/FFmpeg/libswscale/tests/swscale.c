@@ -184,7 +184,7 @@ static int doTest(const uint8_t * const ref[4], int refStride[4], int w, int h,
 
     for (i = 0; i < 4 && dstStride[i]; i++)
         crc = av_crc(av_crc_get_table(AV_CRC_32_IEEE), crc, dst[i],
-                     dstStride[i] * dstH);
+                     (size_t)dstStride[i] * dstH);
 
     if (r && crc == r->crc) {
         ssdY = r->ssdY;
@@ -195,7 +195,7 @@ static int doTest(const uint8_t * const ref[4], int refStride[4], int w, int h,
         for (i = 0; i < 4; i++) {
             refStride[i] = FFALIGN(refStride[i], 16);
             if (refStride[i])
-                out[i] = av_mallocz(refStride[i] * h);
+                out[i] = av_mallocz((size_t)refStride[i] * h);
             if (refStride[i] && !out[i]) {
                 perror("Malloc");
                 res = -1;
@@ -226,10 +226,10 @@ static int doTest(const uint8_t * const ref[4], int refStride[4], int w, int h,
         if (isALPHA(srcFormat) && isALPHA(dstFormat))
             ssdA = getSSD(ref[3], out[3], refStride[3], refStride[3], w, h);
 
-        ssdY /= w * h;
+        ssdY /= (uint64_t)w * h;
         ssdU /= w * h / 4;
         ssdV /= w * h / 4;
-        ssdA /= w * h;
+        ssdA /= (uint64_t)w * h;
 
         sws_freeContext(outContext);
 

@@ -13,6 +13,59 @@ else:
     from modkit_geometry import mesh_buffers
 
 
+_SEPARATORS = str.maketrans({c: ' ' for c in '/\\_-.\t\n'})
+
+
+def _fold(text):
+    return text.casefold().translate(_SEPARATORS)
+
+
+class LibraryIndex:
+    """Precompute search keys in the worker so paging never rebuilds the library."""
+    def __init__(self, data):
+        self.rows = []
+        folders, kinds = set(), set()
+        objects = data.get('objects', [])
+        for item in data['items']:
+            parts = [item.get(key, '') for key in
+                     ('name', 'native_name', 'source', 'native_class', 'category', 'id')]
+            roots = set()
+            def include(record, key):
+                path = record.get('stream', '')
+                parts.extend((path, record.get(key, '')))
+                folder, sep, _ = path.replace('\\', '/').partition('/')
+                if sep and folder:
+                    roots.add(folder)
+            for location in item.get('locations', []):
+                include(location, 'resource_id')
+            for index in item.get('objects', []):
+                if 0 <= index < len(objects):
+                    include(objects[index], 'guid')
+            folders.update(roots)
+            if item.get('native_class'):
+                kinds.add(item['native_class'])
+            self.rows.append((item, roots, _fold(' '.join(parts))))
+        self.folders, self.types = sorted(folders), sorted(kinds)
+
+    def matches(self, text, category, folder, native_class, usage):
+        words = _fold(text).split()
+        for asset, roots, terms in self.rows:
+            kind = asset.get('native_class')
+            if category and asset['category'] != category and not (
+                    category == 'Objects and characters' and kind == 'MetaModel'):
+                continue
+            if folder and folder not in roots or native_class and native_class != kind:
+                continue
+            if usage == 'models' and kind not in ('MetaModel', 'EARS_MESH'):
+                continue
+            if usage == 'loose' and all(loc.get('container', True) for loc in asset.get('locations', [])):
+                continue
+            if usage in ('linked', 'unlinked') and bool(asset.get('object_count')) != (usage == 'linked'):
+                continue
+            if all(word in terms for word in words):
+                yield asset
+
+
 class AssetSignals(QObject):
     completed = Signal(object, object, str)
     progress = Signal(str)
@@ -91,7 +144,8 @@ class AssetStore(QObject):
             self.command(args, progress)
             if output.stat().st_size > 128*1024*1024:
                 raise ValueError('The asset library exceeds the editor memory limit')
-            return json.loads(output.read_text(encoding='utf-8'))
+            data = json.loads(output.read_text(encoding='utf-8'))
+            return data, LibraryIndex(data)
         self.submit('index',index)
 
     @Slot(str)
@@ -110,8 +164,9 @@ class AssetStore(QObject):
             self.meshFailed.emit(str(job.kind), error)
             if job.kind == 'index': self.progress.emit(error)
         elif job.kind == 'index':
-            self.data=value; self.by_id={a['id']:a for a in value['items']}
-            for asset in value['items']:
+            self.data, self.index = value
+            self.by_id = {a['id']: a for a in self.data['items']}
+            for asset in self.data['items']:
                 for location in asset['locations']:
                     identity=location.get('resource_id')
                     if not identity: continue
@@ -130,13 +185,12 @@ class AssetStore(QObject):
         elif self.wanted and self.wanted[0] in self.cache and job.kind == 'index':
             self.meshReady.emit(self.wanted[0],self.cache[self.wanted[0]])
 
-    def query(self, text='', category='', offset=0, limit=80):
+    def query(self, text='', category='', offset=0, limit=80, folder='', native_class='', usage=''):
         if not self.data:
             self.ensure(); return None
-        words=text.casefold().split()
-        matches=[a for a in self.data['items'] if (not category or a['category']==category) and
-                 all(word in (a['name']+' '+a['native_name']+' '+a['source']).casefold() for word in words)]
+        matches = list(self.index.matches(text, category, folder, native_class, usage))
         return {'ready':True,'total':len(matches),'categories':self.data['categories'],
+                'folders':self.index.folders,'native_classes':self.index.types,
                 'errors':self.data['errors'],'items':[{**a,'_offline':True} for a in matches[offset:offset+limit]]}
 
     def identity(self, asset):

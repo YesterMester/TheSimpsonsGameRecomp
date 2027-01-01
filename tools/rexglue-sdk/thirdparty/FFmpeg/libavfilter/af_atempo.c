@@ -346,7 +346,7 @@ static int yae_update(AVFilterContext *ctx)
 #define yae_init_xdat(scalar_type, scalar_max)                          \
     do {                                                                \
         const uint8_t *src_end = src +                                  \
-            frag->nsamples * atempo->channels * sizeof(scalar_type);    \
+            (size_t)frag->nsamples * atempo->channels * sizeof(scalar_type);    \
                                                                         \
         FFTSample *xdat = frag->xdat;                                   \
         scalar_type tmp;                                                \

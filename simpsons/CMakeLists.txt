@@ -33,6 +33,10 @@ set(SIMPSONS_SOURCES
     src/modkit_models_hook.cpp
     src/modkit_meshes.cpp
     src/modkit_filesystem.cpp
+    src/native/particle_shader.cpp
+    src/native/scene_capture.cpp
+    src/native/simpsons_native_renderer.cpp
+    src/native/texture_cache.cpp
     src/native_gpu_calls.cpp
     src/native_gpu_constants.cpp
     src/native_gpu_vertices.cpp
@@ -53,6 +57,7 @@ set(SIMPSONS_SOURCES
     src/entity_assets_hook.cpp
     src/frame_pacing.cpp
     src/freecam.cpp
+    src/photo_mode.cpp
     src/freeroam_coop.cpp
     src/game_clock.cpp
     src/game_menu.cpp
@@ -89,6 +94,7 @@ set(SIMPSONS_SOURCES
     src/ring_wait.cpp
     src/subtitles.cpp
     src/tick_count.cpp
+    src/culling.cpp
     src/widescreen.cpp
 )
 

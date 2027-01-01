@@ -300,7 +300,7 @@ inline bool ParseDouble(std::string_view s, double& out) {
   char* end = nullptr;
   std::string str(s);
   out = std::strtod(str.c_str(), &end);
-  return end != str.c_str() && *end == '\0';
+  return end == str.c_str() + str.size();
 }
 
 }  // namespace rex::cvar

@@ -46,7 +46,7 @@ static int encode_frame(AVCodecContext *avctx, AVPacket *pkt,
     uint8_t *srcr_line, *srcg_line, *srcb_line;
     uint8_t *dst;
 
-    if ((ret = ff_alloc_packet2(avctx, pkt, 4 * aligned_width * avctx->height, 0)) < 0)
+    if ((ret = ff_alloc_packet2(avctx, pkt, (int64_t)4 * aligned_width * avctx->height, 0)) < 0)
         return ret;
 
     srcg_line = pic->data[0];

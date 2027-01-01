@@ -69,6 +69,11 @@ void DeferredCommandList::Execute(ID3D12GraphicsCommandList* command_list,
         auto& args = *reinterpret_cast<const D3DCopyResourceArguments*>(stream);
         command_list->CopyResource(args.dst_resource, args.src_resource);
       } break;
+      case Command::kD3DResolveSubresource: {
+        auto& args = *reinterpret_cast<const D3DResolveSubresourceArguments*>(stream);
+        command_list->ResolveSubresource(args.dst_resource, args.dst_subresource, args.src_resource,
+                                         args.src_subresource, args.format);
+      } break;
       case Command::kCopyTexture: {
         auto& args = *reinterpret_cast<const CopyTextureArguments*>(stream);
         command_list->CopyTextureRegion(&args.dst, 0, 0, 0, &args.src, nullptr);

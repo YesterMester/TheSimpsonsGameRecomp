@@ -128,6 +128,9 @@ struct AnimClipInfo {
 // from a display name or substitute the first available character.
 std::optional<Spawnable> LibraryTemplate(const uint8_t* base, size_t asset_index);
 
+bool IsAvatarClass(std::string_view name);
+void FollowAvatarAnimation(PPCContext& ctx, uint8_t* base, uint64_t lifetime,
+                           uint32_t controlled, std::string_view name, float speed, float dt);
 bool AnimLoopEnabled();
 void SetAnimLoopEnabled(bool loop);
 AnimTargetMode GetAnimTargetMode();

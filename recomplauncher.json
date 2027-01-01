@@ -1,0 +1,58 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "YesterMester/TheSimpsonsGameRecomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "The Simpsons Game for Xbox 360, extracted folder containing default.xex",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "default.xex", "ids": ["45410809"] }
+    }
+  ],
+  "start": {
+    "program": ["simpsons.exe", "simpsons-direct.sh"],
+    "args": [
+      "--game_data_root", "{input:game}",
+      "--user_data_root", "{data}/userdata",
+      "--cache_path", "{data}/cache"
+    ]
+  },
+  "saves": ["{data}/userdata", "{install}/simpsons.toml"],
+  "config": [{ "file": [{ "path": "{install}/simpsons.toml" }], "format": "toml" }],
+  "settings": [
+    {
+      "id": "resolution",
+      "label": "Internal resolution",
+      "choices": [
+        { "label": "720p", "set": { "resolution_scale": "1", "draw_resolution_scale_x": "1", "draw_resolution_scale_y": "1" } },
+        { "label": "1440p", "set": { "resolution_scale": "2", "draw_resolution_scale_x": "1", "draw_resolution_scale_y": "1" } },
+        { "label": "4K", "set": { "resolution_scale": "3", "draw_resolution_scale_x": "1", "draw_resolution_scale_y": "1" } }
+      ],
+      "defaults": { "resolution_scale": "1", "draw_resolution_scale_x": "1", "draw_resolution_scale_y": "1" }
+    },
+    {
+      "id": "fps",
+      "label": "Gameplay frame limit",
+      "help": "Menus and movies have their own timing. VSync can limit gameplay to your display refresh rate.",
+      "choices": [
+        { "label": "30 FPS", "set": { "frame_rate": "30" } },
+        { "label": "60 FPS", "set": { "frame_rate": "60" } },
+        { "label": "90 FPS", "set": { "frame_rate": "90" } },
+        { "label": "120 FPS", "set": { "frame_rate": "120" } },
+        { "label": "Unlimited", "set": { "frame_rate": "0" } }
+      ],
+      "defaults": { "frame_rate": "60" }
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "help": "Turning this off allows tearing.",
+      "choices": [
+        { "label": "On", "set": { "vsync": "true", "vulkan_allow_present_mode_immediate": "false", "vulkan_allow_present_mode_fifo_relaxed": "false" } },
+        { "label": "Off", "set": { "vsync": "false", "vulkan_allow_present_mode_immediate": "true", "vulkan_allow_present_mode_fifo_relaxed": "true" } }
+      ],
+      "defaults": { "vsync": "true", "vulkan_allow_present_mode_immediate": "false", "vulkan_allow_present_mode_fifo_relaxed": "false" }
+    }
+  ]
+}

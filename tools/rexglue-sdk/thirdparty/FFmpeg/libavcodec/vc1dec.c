@@ -331,7 +331,7 @@ av_cold int ff_vc1_decode_init_alloc_tables(VC1Context *v)
     v->mv_type_mb_plane = av_malloc (s->mb_stride * mb_height);
     v->direct_mb_plane  = av_malloc (s->mb_stride * mb_height);
     v->forward_mb_plane = av_malloc (s->mb_stride * mb_height);
-    v->fieldtx_plane    = av_mallocz(s->mb_stride * mb_height);
+    v->fieldtx_plane    = av_mallocz((size_t)s->mb_stride * mb_height);
     v->acpred_plane     = av_malloc (s->mb_stride * mb_height);
     v->over_flags_plane = av_malloc (s->mb_stride * mb_height);
     if (!v->mv_type_mb_plane || !v->direct_mb_plane || !v->forward_mb_plane ||

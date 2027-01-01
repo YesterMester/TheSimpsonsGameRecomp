@@ -91,10 +91,10 @@ static int lagfun_frame##name(AVFilterContext *ctx, void *arg,            \
         const int slice_start = (s->planeheight[p] * jobnr) / nb_jobs;    \
         const int slice_end = (s->planeheight[p] * (jobnr+1)) / nb_jobs;  \
         const type *src = (const type *)in->data[p] +                     \
-                          slice_start * in->linesize[p] / sizeof(type);   \
+                          (ptrdiff_t)slice_start * in->linesize[p] / (ptrdiff_t)sizeof(type);   \
         float *osrc = s->old[p] + slice_start * s->planewidth[p];         \
         type *dst = (type *)out->data[p] +                                \
-                    slice_start * out->linesize[p] / sizeof(type);        \
+                    (ptrdiff_t)slice_start * out->linesize[p] / (ptrdiff_t)sizeof(type);        \
                                                                           \
         if (!((1 << p) & s->planes)) {                                    \
             av_image_copy_plane((uint8_t *)dst, out->linesize[p],         \
@@ -115,9 +115,9 @@ static int lagfun_frame##name(AVFilterContext *ctx, void *arg,            \
                 }                                                         \
             }                                                             \
                                                                           \
-            src += in->linesize[p] / sizeof(type);                        \
+            src += in->linesize[p] / (ptrdiff_t)sizeof(type);                        \
             osrc += s->planewidth[p];                                     \
-            dst += out->linesize[p] / sizeof(type);                       \
+            dst += out->linesize[p] / (ptrdiff_t)sizeof(type);                       \
         }                                                                 \
     }                                                                     \
                                                                           \
@@ -151,7 +151,7 @@ static int config_output(AVFilterLink *outlink)
     s->planeheight[0] = s->planeheight[3] = inlink->h;
 
     for (int p = 0; p < s->nb_planes; p++) {
-        s->old[p] = av_calloc(s->planewidth[p] * s->planeheight[p], sizeof(*s->old[0]));
+        s->old[p] = av_calloc((size_t)s->planewidth[p] * s->planeheight[p], sizeof(*s->old[0]));
         if (!s->old[p])
             return AVERROR(ENOMEM);
     }

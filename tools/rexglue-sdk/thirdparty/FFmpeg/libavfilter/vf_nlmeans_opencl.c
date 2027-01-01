@@ -76,7 +76,7 @@ static int nlmeans_opencl_init(AVFilterContext *avctx, int width, int height)
     NLMeansOpenCLContext *ctx = avctx->priv;
     cl_int cle;
     int err;
-    int weight_buf_size = width * height * sizeof(float);
+    int weight_buf_size = (size_t)width * height * sizeof(float);
 
     ctx->h = ctx->sigma * 10;
     if (!(ctx->research_size & 1)) {

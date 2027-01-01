@@ -264,7 +264,7 @@ static int update_size(AVCodecContext *avctx, int w, int h)
     s->rows      = (h + 7) >> 3;
     lflvl_len    = avctx->active_thread_type == FF_THREAD_SLICE ? s->sb_rows : 1;
 
-#define assign(var, type, n) var = (type) p; p += s->sb_cols * (n) * sizeof(*var)
+#define assign(var, type, n) var = (type) p; p += (size_t)s->sb_cols * (n) * sizeof(*var)
     av_freep(&s->intra_pred_data[0]);
     // FIXME we slightly over-allocate here for subsampled chroma, but a little
     // bit of padding shouldn't affect performance...

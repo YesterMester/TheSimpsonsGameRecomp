@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Check launcher patches on synthetic game files, without an installed game."""
 
+import ctypes
 import importlib.util
 import io
 import json
 import os
 from contextlib import ExitStack
 from pathlib import Path
+import re
 import shutil
 import sys
 import tempfile
@@ -103,6 +105,45 @@ class LauncherPatches(unittest.TestCase):
                 mock.patch.dict(self.app.os.environ, {"PATH": "original"}):
             self.assertTrue(self.app.extractor_environment()["PATH"].startswith(str(runtime)))
             self.assertEqual(self.app.external_environment()["PATH"], "original")
+
+    def test_windows_play_reports_an_old_visual_cpp_redistributable(self):
+        root = self.app.GAMEDATA
+        (root / "default.xex").touch()
+        (root / "movies").mkdir()
+
+        def load_dll(name):
+            if name == "msvcp140_atomic_wait.dll":
+                raise OSError("DLL not found")
+
+        with mock.patch.object(self.app, "PLAT", "Windows"), \
+                mock.patch.object(self.app, "game_proc", None), \
+                mock.patch.object(self.app, "game_running_pids", return_value=[]), \
+                mock.patch.object(self.app, "retire_instant_popin_patch"), \
+                mock.patch.object(ctypes, "WinDLL", side_effect=load_dll, create=True), \
+                mock.patch.object(self.app.subprocess, "Popen") as start:
+            okay, message = self.app.launch_game()
+            self.assertFalse(okay)
+            self.assertIn("msvcp140_atomic_wait.dll", message)
+            self.assertIn("vc_redist.x64.exe", message)
+            start.assert_not_called()
+
+    def test_every_launcher_and_the_game_menu_offer_the_three_renderers(self):
+        root = Path(__file__).resolve().parents[2]
+        key = "render_target_path_vulkan"
+        self.assertEqual(self.app.SETTINGS_SCHEMA[key][1], "native")
+        for page in ("index.html", "index-es.html"):
+            text = (root / "launcher" / "ui" / page).read_text(encoding="utf-8")
+            select = re.search(rf'<select id="s-{key}">(.*?)</select>', text, re.S).group(1)
+            self.assertEqual(re.findall(r'value="(\w+)"', select),
+                             ["native", "fsi", "experimental"], page)
+            self.assertIn('id="rendererwarning"', text)
+        mac = (root / "tools/macos-launcher/LauncherMain.swift").read_text(encoding="utf-8")
+        picker = mac.split("selection: $model.renderer)")[1].split("labelsHidden")[0]
+        self.assertEqual(re.findall(r'tag\("(\w+)"\)', picker), ["native", "fsi", "experimental"])
+        menu = (root / "simpsons/src/game_menu.cpp").read_text(encoding="utf-8")
+        row = re.search(rf'Select\("Renderer", "{key}",\s*"([^"]+)"', menu).group(1)
+        self.assertEqual([item.split("|")[0] for item in row.split(";")],
+                         ["native", "fsi", "experimental"])
 
     # The Linux bundle's library paths only; Windows also upper-cases
     # environment names, so the forced-Linux comparison cannot hold there.
@@ -257,6 +298,22 @@ class LauncherPatches(unittest.TestCase):
             self.assertFalse(self.app.patch_skip_intro(enable)[0])
             self.assertEqual(enabled.read_bytes(), b"active copy")
             self.assertEqual(disabled.read_bytes(), b"disabled copy")
+
+    def test_launcher_languages_offer_the_same_settings(self):
+        root = Path(__file__).resolve().parents[2]
+        pages = [(root / "launcher/ui" / name).read_text(encoding="utf-8")
+                 for name in ("index.html", "index-es.html")]
+        ids = [set(re.findall(r'id="([^"]+)"', page)) for page in pages]
+        self.assertEqual(ids[0], ids[1])
+        choices = [{name: re.findall(r'value="([^"]*)"', body) for name, body in
+                    re.findall(r'<select[^>]*id="([^"]+)"[^>]*>(.*?)</select>', page, re.S)}
+                   for page in pages]
+        self.assertEqual(choices[0], choices[1])
+        menu = (root / "simpsons/src/game_menu.cpp").read_text(encoding="utf-8")
+        for name in ("present_aspect_ratio", "swap_post_effect"):
+            listed = re.search(r'"%s",\s*"([^"]+)"' % name, menu).group(1)
+            self.assertEqual({item.split("|")[0] for item in listed.split(";")},
+                             set(choices[0]["s-" + name]), name)
 
     def test_saved_settings_keep_native_paths_and_visual_choices(self):
         self.app.GAME_TOML = self.app.GAMEDATA / "simpsons.toml"

@@ -47,6 +47,7 @@
 #include <rex/graphics/util/draw.h>
 #include <rex/graphics/vulkan/command_processor.h>
 #include <rex/graphics/vulkan/pipeline_cache.h>
+#include <rex/graphics/shader_storage.h>
 #include <rex/graphics/shader_warmup.h>
 #include <rex/graphics/translator_hash.h>
 #include <rex/graphics/vulkan/shader.h>
@@ -114,6 +115,11 @@ REXCVAR_DEFINE_STRING(aot_export_path, "", "GPU",
 REXCVAR_DEFINE_BOOL(aot_export_storage, false, "GPU/Vulkan",
                     "With aot_export_path, bake common modifications of stored shaders even "
                     "when no recorded pipeline references them (offline tool)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+REXCVAR_DEFINE_BOOL(vulkan_pipeline_warmup, !REX_PLATFORM_ANDROID, "GPU/Vulkan",
+                    "Prepare the packaged Vulkan pipelines before play without compiling every "
+                    "shader variant")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 REXCVAR_DEFINE_BOOL(shader_precompile, REX_PLATFORM_ANDROID, "GPU/Vulkan",
@@ -511,6 +517,32 @@ vec3 XeNormalize(vec3 v) {
   return v * inversesqrt(max(dot(v, v), 1.0e-30));
 }
 
+// The cubic curve of an edge from a (weight s) to b (weight t), for domain
+// points on that edge. The two triangles sharing an edge see its ends in
+// opposite orders; summing the same terms in another order rounds
+// differently and leaves hairline cracks a pixel centre can fall into (the
+// background then shows through, and the ink outline pass draws a dot). The
+// ends are put in one order by their positions, so both triangles compute
+// exactly the same point.
+vec3 XeEdgeCurve(vec3 p_a, vec3 n_a, vec3 p_b, vec3 n_b, float s, float t) {
+  if (p_a.x > p_b.x || (p_a.x == p_b.x && (p_a.y > p_b.y || (p_a.y == p_b.y && p_a.z > p_b.z)))) {
+    vec3 p = p_a;
+    p_a = p_b;
+    p_b = p;
+    vec3 n = n_a;
+    n_a = n_b;
+    n_b = n;
+    float w = s;
+    s = t;
+    t = w;
+  }
+  precise vec3 b_ab = (2.0 * p_a + p_b - dot(p_b - p_a, n_a) * n_a) / 3.0;
+  precise vec3 b_ba = (2.0 * p_b + p_a - dot(p_a - p_b, n_b) * n_b) / 3.0;
+  precise vec3 curve = p_a * (s * s * s) + b_ab * (3.0 * s * s * t) + b_ba * (3.0 * s * t * t) +
+                       p_b * (t * t * t);
+  return curve;
+}
+
 // The midpoint normal of an edge for the quadratic normal patch.
 vec3 XeEdgeNormal(vec3 p_a, vec3 n_a, vec3 p_b, vec3 n_b) {
   vec3 edge = p_b - p_a;
@@ -547,12 +579,26 @@ void main() {
   vec3 e = (b210 + b120 + b021 + b012 + b102 + b201) / 6.0;
   vec3 b111 = e + (e - (p0 + p1 + p2) / 3.0) * 0.5;
   float u = b.x, v = b.y, w = b.z;
-  vec3 curved = p0 * (u * u * u) + p1 * (v * v * v) + p2 * (w * w * w) +
-                b210 * (3.0 * u * u * v) + b120 * (3.0 * u * v * v) +
-                b201 * (3.0 * u * u * w) + b021 * (3.0 * v * v * w) +
-                b102 * (3.0 * u * w * w) + b012 * (3.0 * v * w * w) +
-                b111 * (6.0 * u * v * w);
-  vec3 displacement = curved - (u * p0 + v * p1 + w * p2);
+  vec3 curved;
+  // Points on an edge: the same bits in both triangles (XeEdgeCurve). The
+  // tessellator gives a shared edge's points exactly complementary
+  // coordinates, so the zero test is the same on both sides too.
+  if (w == 0.0) {
+    curved = XeEdgeCurve(p0, n0, p1, n1, u, v);
+  } else if (u == 0.0) {
+    curved = XeEdgeCurve(p1, n1, p2, n2, v, w);
+  } else if (v == 0.0) {
+    curved = XeEdgeCurve(p2, n2, p0, n0, w, u);
+  } else {
+    curved = p0 * (u * u * u) + p1 * (v * v * v) + p2 * (w * w * w) +
+             b210 * (3.0 * u * u * v) + b120 * (3.0 * u * v * v) + b201 * (3.0 * u * u * w) +
+             b021 * (3.0 * v * v * w) + b102 * (3.0 * u * w * w) + b012 * (3.0 * v * w * w) +
+             b111 * (6.0 * u * v * w);
+  }
+  // With one coordinate zero, its term is an exact zero and the other two
+  // products add the same either way round.
+  precise vec3 linear = u * p0 + v * p1 + w * p2;
+  precise vec3 displacement = curved - linear;
 
   // World displacement to clip space: both come from one model-space vector,
   // the world position through the rows c[world...world+2] and the clip
@@ -761,7 +807,8 @@ std::atomic<uint32_t> g_shader_warmup_phase{0};
 }  // namespace
 
 void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_root,
-                                                  uint32_t title_id, bool blocking) {
+                                                  uint32_t title_id, bool blocking,
+                                                  std::span<const uint8_t> executable) {
   ShutdownShaderStorage();
   g_shader_warmup_done = 0;
   g_shader_warmup_total = 0;
@@ -858,6 +905,8 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
         rex::path_to_utf8(pipeline_storage_file_path));
     return;
   }
+  // An append/update stream may start at EOF on some C runtimes.
+  std::rewind(pipeline_storage_file_);
   pipeline_storage_file_flush_needed_ = false;
   // 'XEPS'.
   const uint32_t pipeline_storage_magic = 0x53504558;
@@ -935,6 +984,26 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
   // Initialize the Xenos shader storage stream.
   auto shader_storage_file_path =
       shader_storage_shareable_root / fmt::format("{:08X}.xsh", title_id);
+  // Only seed from the loaded title if the pack contains compatible recipes.
+  // Leave full shader variant generation under shader_precompile.
+  std::ifstream recipes;
+  bool compatible_recipes = false;
+  const auto recipe_root = GetAotShaderRoot();
+  if (!edram_fragment_shader_interlock && !recipe_root.empty() &&
+      (precompile || REXCVAR_GET(vulkan_pipeline_warmup))) {
+    recipes.open(recipe_root / "warmup-pipelines.txt");
+    std::string magic;
+    uint32_t version = 0;
+    size_t description_size = 0;
+    compatible_recipes = (recipes >> magic >> std::hex >> version >> std::dec >> description_size) &&
+                         magic == "REX_VULKAN_PIPELINES" &&
+                         version == PipelineDescription::kVersion &&
+                         description_size == sizeof(PipelineDescription);
+    if (compatible_recipes && REXCVAR_GET(vulkan_pipeline_warmup) && !executable.empty()) {
+      SeedShaderStorageFromExecutable(shader_storage_file_path, executable.data(),
+                                      executable.size(), recipe_root / "warmup-vertex-patches.txt");
+    }
+  }
   shader_storage_file_ = rex::filesystem::OpenFile(shader_storage_file_path, "a+b");
   if (!shader_storage_file_) {
     REXGPU_ERROR(
@@ -945,6 +1014,7 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
     pipeline_storage_file_ = nullptr;
     return;
   }
+  std::rewind(shader_storage_file_);
   ++shader_storage_index_;
   shader_storage_file_flush_needed_ = false;
   struct {
@@ -967,10 +1037,13 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
       if (!fread(&shader_header, sizeof(shader_header), 1, shader_storage_file_)) {
         break;
       }
+      // Reject corrupt lengths before resizing, as the executable seeder does.
+      if (!shader_header.ucode_dword_count || shader_header.ucode_dword_count > 0xFFFF) {
+        break;
+      }
       size_t ucode_byte_count = shader_header.ucode_dword_count * sizeof(uint32_t);
       ucode_dwords.resize(shader_header.ucode_dword_count);
-      if (shader_header.ucode_dword_count &&
-          !fread(ucode_dwords.data(), ucode_byte_count, 1, shader_storage_file_)) {
+      if (!fread(ucode_dwords.data(), ucode_byte_count, 1, shader_storage_file_)) {
         break;
       }
       uint64_t ucode_data_hash = XXH3_64bits(ucode_dwords.data(), ucode_byte_count);
@@ -997,71 +1070,62 @@ void VulkanPipelineCache::InitializeShaderStorage(const std::filesystem::path& c
            shader_storage_file_);
   }
 
-  if (precompile && !edram_fragment_shader_interlock) {
-    // Recipes contain pipeline state and shader identities, never another
-    // device's compiled binaries. Rebuild only records this version understands
-    // and this device supports, using programs from the owner's executable.
-    std::ifstream recipes(GetAotShaderRoot() / "warmup-pipelines.txt");
-    std::string magic;
-    uint32_t version = 0;
-    size_t description_size = 0;
-    if (recipes >> magic >> std::hex >> version >> std::dec >> description_size;
-        magic == "REX_VULKAN_PIPELINES" && version == PipelineDescription::kVersion &&
-        description_size == sizeof(PipelineDescription)) {
-      std::set<uint64_t> known;
-      for (const auto& stored : pipeline_stored_descriptions) {
-        known.insert(stored.description_hash);
-      }
-      uint64_t hash;
-      std::string bytes;
-      size_t added = 0;
-      while (recipes >> std::hex >> hash >> bytes) {
-        if (bytes.size() != sizeof(PipelineDescription) * 2 || known.contains(hash)) {
-          continue;
-        }
-        PipelineStoredDescription stored{};
-        auto* output = reinterpret_cast<uint8_t*>(&stored.description);
-        bool valid = true;
-        auto digit = [](char c) -> int {
-          if (c >= '0' && c <= '9')
-            return c - '0';
-          if (c >= 'A' && c <= 'F')
-            return c - 'A' + 10;
-          if (c >= 'a' && c <= 'f')
-            return c - 'a' + 10;
-          return -1;
-        };
-        for (size_t i = 0; i < sizeof(PipelineDescription); ++i) {
-          int high = digit(bytes[i * 2]), low = digit(bytes[i * 2 + 1]);
-          if (high < 0 || low < 0) {
-            valid = false;
-            break;
-          }
-          output[i] = uint8_t((high << 4) | low);
-        }
-        const auto& description = stored.description;
-        if (!valid || description.GetHash() != hash ||
-            !shaders_.contains({description.vertex_shader_hash, xenos::ShaderType::kVertex}) ||
-            (description.pixel_shader_hash &&
-             !shaders_.contains({description.pixel_shader_hash, xenos::ShaderType::kPixel})) ||
-            !ArePipelineRequirementsMet(description)) {
-          continue;
-        }
-        stored.description_hash = hash;
-        known.insert(hash);
-        pipeline_stored_descriptions.push_back(stored);
-        shader_translations_needed.emplace(
-            ShaderCacheKey{description.vertex_shader_hash, xenos::ShaderType::kVertex},
-            description.vertex_shader_modification);
-        if (description.pixel_shader_hash) {
-          shader_translations_needed.emplace(
-              ShaderCacheKey{description.pixel_shader_hash, xenos::ShaderType::kPixel},
-              description.pixel_shader_modification);
-        }
-        ++added;
-      }
-      REXGPU_INFO("[shader-precompile] added {} compatible pipeline recipes", added);
+  if (compatible_recipes) {
+    // A recipe references programs by hash. Only build states supported by
+    // this device and backed by validated programs in the local storage.
+    std::set<uint64_t> known;
+    for (const auto& stored : pipeline_stored_descriptions) {
+      known.insert(stored.description_hash);
     }
+    uint64_t hash;
+    std::string bytes;
+    size_t added = 0;
+    while (recipes >> std::hex >> hash >> bytes) {
+      if (bytes.size() != sizeof(PipelineDescription) * 2 || known.contains(hash)) {
+        continue;
+      }
+      PipelineStoredDescription stored{};
+      auto* output = reinterpret_cast<uint8_t*>(&stored.description);
+      bool valid = true;
+      auto digit = [](char c) -> int {
+        if (c >= '0' && c <= '9')
+          return c - '0';
+        if (c >= 'A' && c <= 'F')
+          return c - 'A' + 10;
+        if (c >= 'a' && c <= 'f')
+          return c - 'a' + 10;
+        return -1;
+      };
+      for (size_t i = 0; i < sizeof(PipelineDescription); ++i) {
+        int high = digit(bytes[i * 2]), low = digit(bytes[i * 2 + 1]);
+        if (high < 0 || low < 0) {
+          valid = false;
+          break;
+        }
+        output[i] = uint8_t((high << 4) | low);
+      }
+      const auto& description = stored.description;
+      if (!valid || description.GetHash() != hash ||
+          !shaders_.contains({description.vertex_shader_hash, xenos::ShaderType::kVertex}) ||
+          (description.pixel_shader_hash &&
+           !shaders_.contains({description.pixel_shader_hash, xenos::ShaderType::kPixel})) ||
+          !ArePipelineRequirementsMet(description)) {
+        continue;
+      }
+      stored.description_hash = hash;
+      known.insert(hash);
+      pipeline_stored_descriptions.push_back(stored);
+      shader_translations_needed.emplace(
+          ShaderCacheKey{description.vertex_shader_hash, xenos::ShaderType::kVertex},
+          description.vertex_shader_modification);
+      if (description.pixel_shader_hash) {
+        shader_translations_needed.emplace(
+            ShaderCacheKey{description.pixel_shader_hash, xenos::ShaderType::kPixel},
+            description.pixel_shader_modification);
+      }
+      ++added;
+    }
+    REXGPU_INFO("[shader-precompile] added {} compatible pipeline recipes", added);
   }
 
   // A storage made from the executable has programs but no recorded pipeline
@@ -1475,21 +1539,27 @@ void VulkanPipelineCache::SaveDriverPipelineCache() {
   }
   const ui::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
   const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
+  // Compiler workers may grow the cache between the size query and the read.
+  // Retry once. A partial snapshot must not replace a complete cache on disk.
+  std::vector<uint8_t> pc_data;
   size_t pc_size = 0;
-  if (dfn.vkGetPipelineCacheData(vulkan_device->device(), vk_pipeline_cache_, &pc_size,
-                                 nullptr) != VK_SUCCESS ||
-      !pc_size) {
-    return;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    if (dfn.vkGetPipelineCacheData(vulkan_device->device(), vk_pipeline_cache_, &pc_size,
+                                   nullptr) != VK_SUCCESS || !pc_size) {
+      return;
+    }
+    pc_data.resize(pc_size);
+    VkResult result = dfn.vkGetPipelineCacheData(vulkan_device->device(), vk_pipeline_cache_,
+                                                 &pc_size, pc_data.data());
+    if (result == VK_INCOMPLETE && !attempt) {
+      continue;
+    }
+    if (result != VK_SUCCESS || !pc_size) {
+      return;
+    }
+    pc_data.resize(pc_size);
+    break;
   }
-  std::vector<uint8_t> pc_data(pc_size);
-  VkResult result = dfn.vkGetPipelineCacheData(vulkan_device->device(), vk_pipeline_cache_,
-                                               &pc_size, pc_data.data());
-  if (result != VK_SUCCESS && result != VK_INCOMPLETE) {
-    return;
-  }
-  // Compilers can grow the cache between the size query and the read. Vulkan
-  // guarantees the partial data returned with VK_INCOMPLETE is also valid.
-  pc_data.resize(pc_size);
   // Through a temporary file, so a process killed while writing keeps the
   // previous cache instead of a truncated one.
   std::filesystem::path temporary = vk_pipeline_cache_path_;
@@ -1951,7 +2021,7 @@ SpirvShaderTranslator::Modification VulkanPipelineCache::GetCurrentPixelShaderMo
 }
 
 std::filesystem::path VulkanPipelineCache::GetAotShaderRoot() const {
-  std::filesystem::path aot_dir(REXCVAR_GET(aot_shader_path));
+  auto aot_dir = rex::to_path(REXCVAR_GET(aot_shader_path));
   if (aot_dir.empty()) {
     std::filesystem::path packaged_dir = rex::filesystem::GetExecutableFolder() / "native_shaders";
     std::error_code packaged_dir_error;

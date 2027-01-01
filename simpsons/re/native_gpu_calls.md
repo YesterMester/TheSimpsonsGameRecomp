@@ -1703,6 +1703,78 @@ Reproduce the hardware-free serialization check with
 `python3 tools/native-renderer/check_gpu_presentation.py --output-dir /dev/shm/presentation-check`.
 The paired GPU trace checks are separate evidence.
 
+### Window offset and scissor state
+
+The scissor, clear/copy setup and viewport writers (`82439C20`, `82452F10`
+and `8246AA30`) can emit the native state range for registers `2080`–`2082`.
+The four-word record fits the original reservation. Conversion checks ring or
+recorded-buffer ownership and rejects physical overlap with the guest stack,
+including the clear path's caller arguments. Capture and queued submission
+retain the original packet, as do writes outside this exact register range.
+
+The direct-ring suite passed 31,542 cases on Linux, including 654 scissor cases.
+Run it with
+`python3 tools/native-renderer/check_gpu_direct_ring.py --output-dir /dev/shm/direct-ring-check`.
+
+A private 1x Steam Deck Vulkan build emitted 22 native scissor packets in the
+captured title frame, 23 in the Neverquest opening cutscene and 378 in the
+playable Neverquest frame. No original-format `00022080` headers remained in
+these three frames. The previous build's title frame had 22 original-format
+headers. For each capture, strict Vulkan replay matched the image byte-for-byte
+after expanding only the scissor packets to their original format. Both replays
+of each frame completed with zero compatibility resource dependencies.
+
+### Clear state, clear shaders, recorded calls and split constants
+
+The clear and copy helpers (`82453478`, `8246C750`) now lower their five adjacent
+state ranges (`2100`/3, `2293`/1, `2204`/3, `2312`/1, `200D`/1) and the `2180`/2
+target range to native state records, once every header is verified. Their
+inline clear shaders become native program records, with the invalidation in
+front of the pixel stage's code. The recorded-buffer descriptor loop
+(`8245C7A0`) lowers each completed `INDIRECT_BUFFER` call to the native buffer
+call before publishing it, keeping its patch offsets. The aligned and split
+float-constant writers (`8245E278`, `8245EC68`) emit native constant headers
+when a chunk is 16-register aligned. Every conversion keeps the packet length
+and payload, requires ring ownership, and rejects overlap with the guest stack
+and with the source data. Otherwise the original header is kept.
+
+CPU oracles on Linux:
+- direct ring: 31,542 cases, including the new inline-command checks;
+- constants: 74,816 cases;
+- clear: 1,281 cases;
+- draw calls: 73,728 cases;
+- recorded buffers: passed.
+
+`check_gpu_state.py` stops at its page-protection helper hash, as it does on
+the committed tree.
+
+Strict Vulkan replay of three frames captured with this build at 1x renders
+byte-for-byte the same image as each frame's copy with every native state,
+constant, shader, invalidation and recorded-call header expanded back to its
+original packet:
+
+| Frame | State | Constants | Shaders | Invalidations | Calls |
+|---|---|---|---|---|---|
+| Title | 11,259 | 7,358 | 3,683 | 3,710 | 58 |
+| Springfield | 4,615 | 636 | 247 | 251 | 172 |
+| Neverquest gameplay | 5,391 | 1,116 | 378 | 388 | 123 |
+
+Both replays of each frame report one complete frame with zero legacy resource
+dependencies and identical allocations. Compared with a November 15 Springfield
+capture, original register-write packets fall from 1,293 to 176 and original
+shader loads from 18 to 8.
+
+The 384 (Springfield) and 518 (Neverquest) remaining original constant packets
+are 224-register uploads, likely the skinned meshes' bone palettes. Neither
+converted constant writer emits them. In a Springfield run, the aligned
+writer's native path ran once and its split path never met an unaligned source,
+so another writer, probably a recorded template, still owns them.
+
+Tools:
+- `~/simpsons-test/native-takeover-nov18/native_expand.py` counts and expands
+  the headers;
+- `strict_pair.py` runs the paired strict replays.
+
 ## Remaining API conversion
 
 The [historical function inventory](d3d_method_table.md) is not a complete API

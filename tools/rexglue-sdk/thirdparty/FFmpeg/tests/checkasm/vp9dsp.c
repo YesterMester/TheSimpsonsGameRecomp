@@ -84,8 +84,8 @@ static void check_ipred(void)
                 if (check_func(dsp.intra_pred[tx][mode], "vp9_%s_%dx%d_%dbpp",
                                mode_names[mode], size, size, bit_depth)) {
                     randomize_buffers();
-                    call_ref(dst0, size * SIZEOF_PIXEL, l, a);
-                    call_new(dst1, size * SIZEOF_PIXEL, l, a);
+                    call_ref(dst0, (ptrdiff_t)size * SIZEOF_PIXEL, l, a);
+                    call_new(dst1, (ptrdiff_t)size * SIZEOF_PIXEL, l, a);
                     if (memcmp(dst0, dst1, size * size * SIZEOF_PIXEL))
                         fail();
                     bench_new(dst1, size * SIZEOF_PIXEL,l, a);
@@ -359,8 +359,8 @@ static void check_itxfm(void)
                         memcpy(dst0, dst, sz * sz * SIZEOF_PIXEL);
                         memcpy(dst1, dst, sz * sz * SIZEOF_PIXEL);
                         memcpy(subcoef1, subcoef0, sz * sz * SIZEOF_COEF);
-                        call_ref(dst0, sz * SIZEOF_PIXEL, subcoef0, eob);
-                        call_new(dst1, sz * SIZEOF_PIXEL, subcoef1, eob);
+                        call_ref(dst0, (ptrdiff_t)sz * SIZEOF_PIXEL, subcoef0, eob);
+                        call_new(dst1, (ptrdiff_t)sz * SIZEOF_PIXEL, subcoef1, eob);
                         if (memcmp(dst0, dst1, sz * sz * SIZEOF_PIXEL) ||
                             !iszero(subcoef0, sz * sz * SIZEOF_COEF) ||
                             !iszero(subcoef1, sz * sz * SIZEOF_COEF))
@@ -595,10 +595,10 @@ static void check_mc(void)
                                 int mx = dx ? 1 + (rnd() % 14) : 0;
                                 int my = dy ? 1 + (rnd() % 14) : 0;
                                 randomize_buffers();
-                                call_ref(dst0, size * SIZEOF_PIXEL,
+                                call_ref(dst0, (ptrdiff_t)size * SIZEOF_PIXEL,
                                          src, SRC_BUF_STRIDE * SIZEOF_PIXEL,
                                          size, mx, my);
-                                call_new(dst1, size * SIZEOF_PIXEL,
+                                call_new(dst1, (ptrdiff_t)size * SIZEOF_PIXEL,
                                          src, SRC_BUF_STRIDE * SIZEOF_PIXEL,
                                          size, mx, my);
                                 if (memcmp(dst0, dst1, DST_BUF_SIZE))

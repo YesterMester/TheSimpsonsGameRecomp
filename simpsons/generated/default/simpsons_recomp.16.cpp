@@ -6388,7 +6388,7 @@ loc_82439CFC:
 	ctx.r6.u64 = __builtin_rotateleft64(ctx.r21.u32 | (ctx.r21.u64 << 32), 16) & 0x3FFF0000;
 	// stwu r10,4(r11)
 	ea = 4 + ctx.r11.u32;
-	REX_STORE_U32(ea, ctx.r10.u32);
+	REX_STORE_U32(ea, simpsons::native_gpu_calls::DirectRingScissorHeader(base, ctx.r31.u32, ea, ctx.r10.u32, ctx.r1.u32, 192));
 	ctx.r11.u32 = ea;
 	// or r10,r8,r7
 	ctx.r10.u64 = ctx.r8.u64 | ctx.r7.u64;
@@ -67448,7 +67448,7 @@ loc_82453048:
 	ctx.r7.u64 = ctx.r7.u64 | 8192;
 	// stwu r10,4(r11)
 	ea = 4 + ctx.r11.u32;
-	REX_STORE_U32(ea, ctx.r10.u32);
+	REX_STORE_U32(ea, simpsons::native_gpu_calls::DirectRingScissorHeader(base, ctx.r31.u32, ea, ctx.r10.u32, ctx.r1.u32, 416));
 	ctx.r11.u32 = ea;
 	// mr r17,r19
 	ctx.r17.u64 = ctx.r19.u64;
@@ -68552,6 +68552,7 @@ loc_8245379C:
 	sub_82A3CD80(ctx, base);
 	// addi r3,r30,108
 	ctx.r3.s64 = ctx.r30.s64 + 108;
+	simpsons::native_gpu_calls::LowerClearShader(base, ctx.r31.u32, ctx.r30.u32 - 8, ctx.r29.u32 + 40, 0, ctx.r1.u32);
 	// lwz r11,56(r31)
 	ctx.r11.u64 = REX_LOAD_U32(ctx.r31.u32 + 56);
 	// cmplw cr6,r3,r11
@@ -68597,6 +68598,7 @@ loc_82453818:
 	// bl 0x82a3cd80
 	ctx.lr = 0x82453848;
 	sub_82A3CD80(ctx, base);
+	simpsons::native_gpu_calls::LowerClearShader(base, ctx.r31.u32, ctx.r30.u32 - 8, ctx.r29.u32, 1, ctx.r1.u32);
 	// lis r10,1
 	ctx.r10.s64 = 65536;
 	// addi r11,r30,36
@@ -68611,7 +68613,7 @@ loc_82453818:
 	ctx.r9.u64 = ctx.r9.u64 | 1;
 	// stwu r10,4(r11)
 	ea = 4 + ctx.r11.u32;
-	REX_STORE_U32(ea, ctx.r10.u32);
+	REX_STORE_U32(ea, simpsons::native_gpu_calls::DirectClearTargetHeader(base, ctx.r31.u32, ea, ctx.r10.u32, ctx.r1.u32, 416));
 	ctx.r11.u32 = ea;
 	// stwu r9,4(r11)
 	ea = 4 + ctx.r11.u32;
@@ -68736,6 +68738,7 @@ loc_82453888:
 	ea = 4 + ctx.r3.u32;
 	REX_STORE_U32(ea, ctx.r18.u32);
 	ctx.r3.u32 = ea;
+	simpsons::native_gpu_calls::LowerClearSetupState(base, ctx.r31.u32, ea - 52, ctx.r1.u32, 416);
 	// ld r11,16(r31)
 	ctx.r11.u64 = REX_LOAD_U64(ctx.r31.u32 + 16);
 	// or r11,r11,r12

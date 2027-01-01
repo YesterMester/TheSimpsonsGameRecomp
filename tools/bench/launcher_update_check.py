@@ -11,7 +11,8 @@ Also checks how the example mods are put into the mods folder.
 import importlib.util
 import io
 import json
-from pathlib import Path
+import ntpath
+from pathlib import Path, PureWindowsPath
 import shutil
 import sys
 import tarfile
@@ -53,6 +54,9 @@ def build_package(folder):
         (folder / name).write_text("new " + name + "\n")
         (folder / name).chmod(0o755)
     shutil.copy2(ROOT / "modkit/api.json", folder / "simpsons-modkit.json")
+    shutil.copy2(ROOT / "recomplauncher.json", folder / "recomplauncher.json")
+    shutil.copy2(ROOT / "tools/launcher/simpsons-direct.sh", folder / "simpsons-direct.sh")
+    (folder / "simpsons-direct.sh").chmod(0o755)
     (folder / "README.md").write_text("new readme\n")
     (folder / "build_variant.txt").write_text("x86-64-v3\n")
     (launcher / "launcher.json").write_text('{"engine": {"Linux": "simpsons"}, "extract_xiso": '
@@ -143,6 +147,9 @@ class UpdateFromOlderLauncher(unittest.TestCase):
             ok, message = app.apply_update()
         self.assertTrue(ok, message)
         self.assertEqual(app.missing_release_files(), [])
+        self.assertEqual((self.install / "recomplauncher.json").read_bytes(),
+                         (ROOT / "recomplauncher.json").read_bytes())
+        self.assertTrue((self.install / "simpsons-direct.sh").stat().st_mode & 0o100)
         self.assertTrue(app.modkit_ready())
         for name in ("launcher/steam_shortcut.py", "launcher/modkit_app.py", "Modkit.sh",
                      "launcher/simpsons-modkit.sh", "launcher/licenses/versions.txt"):
@@ -287,6 +294,143 @@ class SettingsFile(unittest.TestCase):
                 self.assertIs(values["fullscreen"], True)
                 self.assertEqual(values["user_language"], 3)
                 self.assertIs(values["native_gpu_calls"], True)
+
+    def test_vulkan_device_migration(self):
+        app = self.app
+        for old, expected in (('""', -1), ('"0"', 0), ('"1"', 1), ("0", 0), ("-1", -1)):
+            app.GAME_TOML.write_text(f"vulkan_device = {old} # legacy\n")
+            app.write_settings({})
+            self.assertEqual(self.parse()["vulkan_device"], expected)
+            app.write_settings({"vulkan_device": ""})
+            self.assertEqual(self.parse()["vulkan_device"], -1)
+
+    def test_graphics_round_trip_and_legacy_tables(self):
+        import tomllib
+        app = self.app
+        for plat, gpu in (("Windows", "d3d12"), ("Linux", "vulkan")):
+            with self.subTest(platform=plat):
+                app.PLAT = plat
+                app.GAME_TOML.write_text(
+                    'draw_resolution_scale_x = 2\ndraw_resolution_scale_y = 2\n'
+                    '[user]\ngpu = "other"\ndraw_resolution_scale_x = 7\n'
+                    + app.SETTINGS_BEGIN + '\nframe_rate = 120 # in game\n'
+                    + app.SETTINGS_END + '\n', encoding="utf-8")
+                self.assertEqual(app.read_settings()["frame_rate"], 120)
+                app.write_settings({"gpu": gpu, "vsync": False})
+                self.assertEqual(tomllib.loads(app.GAME_TOML.read_text())["draw_resolution_scale_x"], 2)
+                app.write_settings({"resolution_scale": 3, "camera_deadzone": 15})
+                for _ in range(2):
+                    app.write_settings({})
+                    values = tomllib.loads(app.GAME_TOML.read_text())
+                    for key, value in dict(gpu=gpu, frame_rate=120, resolution_scale=3,
+                                           camera_deadzone=15, vsync=False).items():
+                        self.assertEqual(values[key], value)
+                    self.assertNotIn("draw_resolution_scale_x", values)
+                    self.assertNotIn("draw_resolution_scale_y", values)
+                    self.assertEqual(values["user"], {"gpu": "other", "draw_resolution_scale_x": 7})
+
+    def test_atomic_save_failure_keeps_old_file(self):
+        app = self.app
+        app.write_settings({"frame_rate": 120})
+        before = app.GAME_TOML.read_bytes()
+        with mock.patch.object(app.os, "replace", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                app.write_settings({"frame_rate": 60})
+        self.assertEqual(app.GAME_TOML.read_bytes(), before)
+        self.assertFalse(list(app.GAME_TOML.parent.glob("simpsons.toml.*")))
+
+    def test_moved_shader_folder(self):
+        app = self.app
+        app.LAUNCHER_DIR = Path(self.temporary.name) / "launcher"
+        shaders = app.LAUNCHER_DIR / "ui" / "native_shaders"
+        shaders.mkdir(parents=True)
+        for path, expected in ((r"C:\old\ui\native_shaders", str(shaders)),
+                               (r"C:\custom\par#1", r"C:\custom\par#1"), ("", "")):
+            app.GAME_TOML.write_text(f'aot_shader_path = {app._fmt(path, "str")}\n')
+            app.write_settings({})
+            self.assertEqual(self.parse()["aot_shader_path"], expected)
+
+    def test_release_trust_fallback(self):
+        app = self.app
+        for error_code, override, retry in ((20, {}, True), (62, {}, False),
+                                             (20, {"SSL_CERT_FILE": "custom.pem"}, False),
+                                             (20, {"SSL_CERT_DIR": "custom"}, False)):
+            error = app.ssl.SSLCertVerificationError()
+            error.verify_code = error_code
+            failure = app.urllib.error.URLError(error)
+            with mock.patch.dict(app.os.environ, override, clear=True), \
+                    mock.patch.dict(sys.modules, certifi=mock.Mock(where=lambda: "bundle.pem")), \
+                    mock.patch.object(app.ssl.SSLContext, "load_verify_locations") as roots, \
+                    mock.patch.object(app.urllib.request, "urlopen", side_effect=[failure, "ok"]) as url:
+                if retry:
+                    self.assertEqual(app._open_release("https://example.com", 10), "ok")
+                    roots.assert_called_with(cafile="bundle.pem")
+                    context = url.call_args.kwargs["context"]
+                    self.assertTrue(context.check_hostname)
+                    self.assertEqual(context.verify_mode, app.ssl.CERT_REQUIRED)
+                else:
+                    with self.assertRaises(app.urllib.error.URLError):
+                        app._open_release("https://example.com", 10)
+                    self.assertEqual(url.call_count, 1)
+
+    def test_large_folder_and_filtered_files(self):
+        app = self.app
+        root = Path(self.temporary.name) / "allowed"
+        root.mkdir()
+        for index in range(405):
+            (root / str(index)).mkdir()
+        for name in ("Disc.ISO", "Addon.zip", ".hidden.iso"):
+            (root / name).touch()
+        with mock.patch.object(app, "browse_roots", return_value=[root]):
+            entries = app.browse(str(root))["entries"]
+            self.assertEqual(len(entries), 406)
+            self.assertEqual(entries[-1]["name"], "Disc.ISO")
+            self.assertEqual(app.browse(str(root), "mod")["entries"][-1]["name"], "Addon.zip")
+            try:
+                (root / "link").symlink_to(root.parent, target_is_directory=True)
+                (root / "linked.iso").symlink_to(root / "Disc.ISO")
+            except OSError:
+                return  # making symlinks may require privileges on Windows
+            with mock.patch.object(Path, "home", return_value=root):
+                self.assertEqual(Path(app.browse(str(root / "link"))["path"]), root)
+                names = {entry["name"] for entry in app.browse(str(root))["entries"]}
+                self.assertNotIn("link", names)
+                self.assertIn("linked.iso", names)
+
+    def test_mapped_network_drive_opens(self):
+        app = self.app
+        app.PLAT = "Windows"
+        roots = [PureWindowsPath("C:\\Users\\player"), PureWindowsPath("Z:\\")]
+        resolved = lambda path: str(path).replace("Z:", "\\\\server\\games", 1)
+        with mock.patch.object(app.os, "path", ntpath), \
+                mock.patch.object(ntpath, "realpath", side_effect=resolved), \
+                mock.patch.object(app, "browse_roots", return_value=roots), \
+                mock.patch.object(Path, "home", return_value=roots[0]), \
+                mock.patch.object(app, "_browse_folder", side_effect=lambda folder, *_: folder):
+            self.assertEqual(app.browse("Z:\\Discs"), "Z:\\Discs")
+            self.assertEqual(app.browse("Z:\\Discs\\..\\.."), "Z:\\")
+            self.assertEqual(app.browse("\\\\other\\share"), str(roots[0]))
+
+    def test_support_bundle_keeps_both_ends_of_a_long_log(self):
+        launcher = load(ROOT / "launcher/launcher.py", "log_ends_launcher")
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "simpsons_001.log"
+            log.write_text("".join(f"line {n}\n" for n in range(50)))
+            self.assertEqual(launcher._log_ends(log), [f"line {n}" for n in range(50)])
+            log.write_text("".join(f"line {n}\n" for n in range(90000)))
+            kept = launcher._log_ends(log)
+            self.assertEqual((kept[0], kept[-1], len(kept)), ("line 0", "line 89999", 1301))
+
+    def test_legacy_webengine_respects_flags(self):
+        app = self.app
+        app.PLAT = "Windows"
+        with mock.patch.object(app, "installed_build_variant", return_value=app.VARIANT_NO_AVX2), \
+                mock.patch.dict(app.os.environ, clear=True):
+            app._configure_webengine()
+            self.assertEqual(app.os.environ["QTWEBENGINE_CHROMIUM_FLAGS"], "--disable-gpu")
+            app.os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--existing"
+            app._configure_webengine()
+            self.assertEqual(app.os.environ["QTWEBENGINE_CHROMIUM_FLAGS"], "--existing")
 
     def test_repairs_the_0070_repeated_key(self):
         for plat in ("Linux", "Windows"):

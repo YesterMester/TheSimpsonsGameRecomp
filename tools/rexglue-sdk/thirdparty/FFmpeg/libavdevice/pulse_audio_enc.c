@@ -468,7 +468,7 @@ static av_cold int pulse_write_header(AVFormatContext *h)
 
     if (s->buffer_duration) {
         int64_t bytes = s->buffer_duration;
-        bytes *= st->codecpar->channels * st->codecpar->sample_rate *
+        bytes *= (int64_t)st->codecpar->channels * st->codecpar->sample_rate *
                  av_get_bytes_per_sample(st->codecpar->format);
         bytes /= 1000;
         buffer_attributes.tlength = FFMAX(s->buffer_size, av_clip64(bytes, 0, UINT32_MAX - 1));

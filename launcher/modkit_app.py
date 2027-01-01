@@ -1019,6 +1019,9 @@ class ModkitWindow(QMainWindow):
             self.library_retry.start(); return
         query = self.game_library.query()
         def done(value):
+            if query != self.game_library.query():
+                self.library_retry.start()
+                return
             self.game_library.accept(value)
             if not value.get('ready') and self.asset_tabs.currentIndex() == 1:
                 QTimer.singleShot(1500, self.search_game_library)

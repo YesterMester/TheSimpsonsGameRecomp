@@ -124,10 +124,10 @@ static int config_input(AVFilterLink *inlink)
 
     s->nb_planes = av_pix_fmt_count_planes(inlink->format);
 
-    s->img_out_f = av_calloc(inlink->w * inlink->h, sizeof(float));
-    s->img_temp = av_calloc(inlink->w * inlink->h, sizeof(float));
-    s->map_factor_a = av_calloc(inlink->w * inlink->h, sizeof(float));
-    s->map_factor_b = av_calloc(inlink->w * inlink->h, sizeof(float));
+    s->img_out_f = av_calloc((size_t)inlink->w * inlink->h, sizeof(float));
+    s->img_temp = av_calloc((size_t)inlink->w * inlink->h, sizeof(float));
+    s->map_factor_a = av_calloc((size_t)inlink->w * inlink->h, sizeof(float));
+    s->map_factor_b = av_calloc((size_t)inlink->w * inlink->h, sizeof(float));
     s->slice_factor_a = av_calloc(inlink->w, sizeof(float));
     s->slice_factor_b = av_calloc(inlink->w, sizeof(float));
     s->line_factor_a = av_calloc(inlink->w, sizeof(float));

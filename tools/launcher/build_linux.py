@@ -29,11 +29,12 @@ def main():
     shutil.copy2(installer.locate_file(installer_license), licenses / "PyInstaller.txt")
     versions = [f"Python {sys.version.split()[0]}"]
     versions += [f"{name} {metadata.version(name)}"
-                 for name in ("PySide6", "PySide6-Essentials", "PySide6-Addons", "shiboken6", "PyInstaller")]
+                 for name in ("PySide6", "PySide6-Essentials", "PySide6-Addons", "shiboken6", "PyInstaller", "certifi")]
     (licenses / "versions.txt").write_text("\n".join(versions) + "\n")
     with tempfile.TemporaryDirectory(prefix="simpsons-launcher-build-") as temporary:
         subprocess.run([
             sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--noupx",
+            "--collect-data", "certifi", "--copy-metadata", "certifi",
             "--name", "simpsons-launcher", "--distpath", str(output),
             "--workpath", str(Path(temporary) / "work"), "--specpath", temporary,
             "--add-data", str(ROOT / "launcher/ui") + ":ui", str(ROOT / "launcher/launcher.py"),

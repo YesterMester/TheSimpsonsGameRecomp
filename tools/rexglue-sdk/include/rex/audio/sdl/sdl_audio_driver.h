@@ -17,6 +17,7 @@
 #include <stack>
 
 #include <rex/audio/audio_driver.h>
+#include <rex/audio/sdl/playback.h>
 #include <rex/thread.h>
 
 #include <SDL3/SDL.h>
@@ -28,7 +29,7 @@ class SDLAudioDriver : public AudioDriver {
   SDLAudioDriver(memory::Memory* memory, rex::thread::Semaphore* semaphore);
   ~SDLAudioDriver() override;
 
-  bool Initialize();
+  bool Initialize(size_t queue_capacity);
   void SubmitFrame(uint32_t frame_ptr) override;
   void Shutdown();
 
@@ -38,6 +39,7 @@ class SDLAudioDriver : public AudioDriver {
 
   rex::thread::Semaphore* semaphore_ = nullptr;
 
+  Playback playback_;
   SDL_AudioStream* sdl_stream_ = nullptr;
   bool sdl_initialized_ = false;
   // Optional raw audio diagnostics belong to this driver and close on shutdown.

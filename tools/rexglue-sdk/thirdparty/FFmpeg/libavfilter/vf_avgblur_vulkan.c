@@ -75,6 +75,9 @@ static av_cold int init_filter(AVFilterContext *ctx, AVFrame *in)
     const int planes = av_pix_fmt_count_planes(s->vkctx.output_format);
     VkSampler *sampler = ff_vk_init_sampler(ctx, 1, VK_FILTER_LINEAR);
 
+    if (!sampler)
+        return AVERROR_EXTERNAL;
+
     VulkanDescriptorSetBinding desc_i[2] = {
         {
             .name       = "input_img",
@@ -94,9 +97,6 @@ static av_cold int init_filter(AVFilterContext *ctx, AVFrame *in)
             .stages     = VK_SHADER_STAGE_COMPUTE_BIT,
         },
     };
-
-    if (!sampler)
-        return AVERROR_EXTERNAL;
 
     s->vkctx.queue_family_idx = s->vkctx.hwctx->queue_family_comp_index;
     s->vkctx.queue_count = GET_QUEUE_COUNT(s->vkctx.hwctx, 0, 1, 0);

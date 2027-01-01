@@ -3,6 +3,7 @@
 // their rendered text and clips; actions go through the native screen handler.
 
 #include "game_menu_pointer.h"
+#include "widescreen.h"
 #include "game_ui.h"
 #include "game_menu.h"
 #include "game_menu_apt.h"
@@ -1056,6 +1057,10 @@ class MenuPointer final : public rex::ui::WindowInputListener, public rex::ui::W
       return false;
     x = (x / width - viewport.x) / viewport.width;
     y = (y / height - viewport.y) / viewport.height;
+    // The targets are fractions of the menus' layout, which a widescreen
+    // image shows in its menu rectangle.
+    if (widescreen::Active())
+      widescreen::ImageToMenu(x, y);
     return true;
   }
   Hit HitAt(float x, float y) const {

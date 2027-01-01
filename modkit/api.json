@@ -108,7 +108,7 @@
     },
     {
       "name": "assets.search",
-      "description": "Search the game-wide resource library by category, name or a 32-digit native resource_id. Locations include native resource GUIDs when the named header provides one. Indexing is asynchronous; asset identities are not loaded entity templates.",
+      "description": "Search the game-wide resource library by words in names, IDs, native classes and paths or an exact 32-digit resource_id. Combine category, folder, native_class and usage (linked, unlinked, models, loose). Results include folders and native_classes for filtering. Locations include native resource GUIDs when the named header provides one. Indexing is asynchronous; asset identities are not loaded entity templates.",
       "parameters": [
         {
           "name": "category",
@@ -132,6 +132,21 @@
         },
         {
           "name": "resource_id",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "folder",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "native_class",
+          "type": "string",
+          "optional": true
+        },
+        {
+          "name": "usage",
           "type": "string",
           "optional": true
         }

@@ -111,9 +111,11 @@ static void pgmyuv_save(const char *filename, int w, int h,
     unsigned char *cb, *cr;
     unsigned char *lum_tab, *cb_tab, *cr_tab;
 
-    lum_tab = malloc(w * h);
-    cb_tab  = malloc(w * h / 4);
-    cr_tab  = malloc(w * h / 4);
+    const size_t pixels = (size_t)w * h;
+    lum_tab = malloc(pixels);
+    cb_tab  = malloc(pixels / 4);
+    cr_tab  = malloc(pixels / 4);
+    err_if(!lum_tab || !cb_tab || !cr_tab);
 
     rgb24_to_yuv420p(lum_tab, cb_tab, cr_tab, rgb_tab, w, h);
 
@@ -124,7 +126,7 @@ static void pgmyuv_save(const char *filename, int w, int h,
         f = stdout;
     }
 
-    err_if(fwrite(lum_tab, 1, w * h, f) != w * h);
+    err_if(fwrite(lum_tab, 1, pixels, f) != pixels);
     h2 = h / 2;
     w2 = w / 2;
     cb = cb_tab;

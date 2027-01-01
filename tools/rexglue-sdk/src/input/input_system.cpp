@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <atomic>
 #include <mutex>
 #include <string>
 
@@ -111,10 +112,13 @@ bool ReadMenuKeystroke(uint32_t player, X_INPUT_KEYSTROKE* out) {
 
 // Injected controller input for unattended test runs. The harness writes a
 // command such as "A 0.15" to the file; it is consumed on the next poll and
-// the control is held for that long.
+// the control is held for that long. Player 2 reads the same path plus ".p2"
+// and counts as connected from its first command.
 class InputInjector {
  public:
+  explicit InputInjector(const char* suffix = "") : suffix_(suffix) {}
   bool enabled() const { return !REXCVAR_GET(input_inject_file).empty(); }
+  bool connected() const { return connected_.load(std::memory_order_relaxed); }
 
   // Adds the active injected control to the state; returns true if enabled.
   bool Apply(X_INPUT_STATE& state) {
@@ -167,7 +171,7 @@ class InputInjector {
 
  private:
   void Poll(std::chrono::steady_clock::time_point now) {
-    const std::string& path = REXCVAR_GET(input_inject_file);
+    const std::string path = REXCVAR_GET(input_inject_file) + suffix_;
     FILE* file = std::fopen(path.c_str(), "r");
     if (!file) {
       return;
@@ -267,9 +271,12 @@ class InputInjector {
     }
     const std::string& name = controls;
     release_at_ = now + std::chrono::microseconds(int64_t(hold * 1e6));
-    REXLOG_INFO("input_inject_file: {} for {:.2f}s", name, hold);
+    connected_.store(true, std::memory_order_relaxed);
+    REXLOG_INFO("input_inject_file{}: {} for {:.2f}s", suffix_, name, hold);
   }
 
+  const char* suffix_;
+  std::atomic<bool> connected_{false};
   std::mutex mutex_;
   std::chrono::steady_clock::time_point next_poll_{};
   std::chrono::steady_clock::time_point release_at_{};
@@ -283,6 +290,7 @@ class InputInjector {
 };
 
 InputInjector g_input_injector;
+InputInjector g_input_injector_p2(".p2");
 
 void FillInjectedCapabilities(X_INPUT_CAPABILITIES* out_caps) {
   if (!out_caps) {
@@ -479,22 +487,47 @@ X_RESULT InputSystem::ReadPlayer(uint32_t player, X_INPUT_STATE* out_state,
     auto& activity = activity_[source.device.id];
     const auto& pad = state.gamepad;
     const auto& previous = activity.previous;
-    auto moved = [](int16_t value, int16_t before) {
-      return std::abs(int(value)) > 6000 && std::abs(int(value) - int(before)) > 3000;
+    // Several polls a frame see even a quick push as small steps, so compare
+    // with where the axis last counted as used, not with the previous poll.
+    bool moved = false;
+    auto check = [&](size_t axis, int value, int rest, int step) {
+      if (std::abs(value) <= rest) {
+        activity.used[axis] = 0;
+      } else if (std::abs(value - activity.used[axis]) > step) {
+        activity.used[axis] = value;
+        moved = true;
+      }
     };
-    if ((uint16_t(pad.buttons) & ~uint16_t(previous.buttons)) ||
-        (pad.left_trigger > 30 && int(pad.left_trigger) - int(previous.left_trigger) > 8) ||
-        (pad.right_trigger > 30 && int(pad.right_trigger) - int(previous.right_trigger) > 8) ||
-        moved(pad.thumb_lx, previous.thumb_lx) || moved(pad.thumb_ly, previous.thumb_ly) ||
-        moved(pad.thumb_rx, previous.thumb_rx) || moved(pad.thumb_ry, previous.thumb_ry)) {
+    check(0, pad.thumb_lx, 6000, 3000);
+    check(1, pad.thumb_ly, 6000, 3000);
+    check(2, pad.thumb_rx, 6000, 3000);
+    check(3, pad.thumb_ry, 6000, 3000);
+    check(4, pad.left_trigger, 30, 8);
+    check(5, pad.right_trigger, 30, 8);
+    if (moved || (uint16_t(pad.buttons) & ~uint16_t(previous.buttons))) {
       activity.order = ++activity_order_;
       last_active_player_ = player;
       if (uint16_t(pad.buttons) & ~uint16_t(previous.buttons) & (X_INPUT_GAMEPAD_START | X_INPUT_GAMEPAD_BACK)) menu_player_ = player;
     }
     activity.previous = pad;
+    // An automatic player can use all of their inputs together: touching the
+    // mouse must not let go of a held stick. The last used one gives the
+    // prompts and rumbles.
+    auto& all = selected.gamepad;
+    all.buttons = uint16_t(uint16_t(all.buttons) | uint16_t(pad.buttons));
+    all.left_trigger = std::max<uint8_t>(all.left_trigger, pad.left_trigger);
+    all.right_trigger = std::max<uint8_t>(all.right_trigger, pad.right_trigger);
+    auto length = [](int x, int y) { return int64_t(x) * x + int64_t(y) * y; };
+    if (length(pad.thumb_lx, pad.thumb_ly) > length(all.thumb_lx, all.thumb_ly)) {
+      all.thumb_lx = pad.thumb_lx;
+      all.thumb_ly = pad.thumb_ly;
+    }
+    if (length(pad.thumb_rx, pad.thumb_ry) > length(all.thumb_rx, all.thumb_ry)) {
+      all.thumb_rx = pad.thumb_rx;
+      all.thumb_ry = pad.thumb_ry;
+    }
     if (!found || activity.order > newest ||
         (activity.order == newest && source.device.id == active_devices_[player].id)) {
-      selected = state;
       chosen = source.device;
       newest = activity.order;
       found = true;
@@ -511,6 +544,10 @@ X_RESULT InputSystem::ReadPlayer(uint32_t player, X_INPUT_STATE* out_state,
     active_devices_[player] = chosen;
   }
   if (player == 0 && g_input_injector.Apply(selected)) found = true;
+  if (player == 1 && g_input_injector_p2.enabled()) {
+    // Polls the ".p2" file; reports a controller only once it has been used.
+    if (g_input_injector_p2.Apply(selected) && g_input_injector_p2.connected()) found = true;
+  }
   if (const auto buttons = ReadMenuButtons(player)) {
     selected.gamepad.buttons = uint16_t(selected.gamepad.buttons) | buttons;
     found = true;
@@ -610,7 +647,7 @@ X_RESULT InputSystem::GetCapabilities(uint32_t user_index, uint32_t flags,
     const auto result = source.driver->GetCapabilities(source.device.driver_index, flags, out_caps);
     if (result == X_ERROR_SUCCESS) return result;
   }
-  if (user_index == 0) {
+  if (user_index == 0 || (user_index == 1 && g_input_injector_p2.connected())) {
     FillInjectedCapabilities(out_caps);
     return X_ERROR_SUCCESS;
   }

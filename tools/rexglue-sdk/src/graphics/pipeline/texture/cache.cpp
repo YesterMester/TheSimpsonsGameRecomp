@@ -28,6 +28,8 @@
 #include <rex/logging.h>
 #include <rex/math.h>
 
+REXCVAR_DEFINE_BOOL(debug_texture_census, false, "GPU/Debug",
+                    "Log every texture the texture cache creates (size, format, mips, address)");
 REXCVAR_DEFINE_INT32(texture_cache_memory_limit_render_to_texture, 24, "GPU",
                      "Texture cache memory limit for render-to-texture (MB)")
     .range(1, 256)
@@ -977,6 +979,13 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
   }
   COUNT_profile_set("gpu/texture_cache/textures", textures_.size());
   texture->LogAction("Created");
+  if (REXCVAR_GET(debug_texture_census)) {
+    REXGPU_INFO("Texture census: {} {}{}x{}x{} {} {}, {} mip level{}, base 0x{:08X}",
+                key.tiled ? "tiled" : "linear", key.scaled_resolve ? "scaled " : "",
+                key.GetWidth(), key.GetHeight(), key.GetDepthOrArraySize(),
+                key.GetLogDimensionName(), FormatInfo::Get(key.format)->name,
+                key.mip_max_level + 1, key.mip_max_level ? "s" : "", key.base_page << 12);
+  }
   return texture;
 }
 

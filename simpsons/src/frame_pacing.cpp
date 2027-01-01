@@ -30,6 +30,7 @@
 
 #include "guest_memory.h"
 #include "game_menu.h"
+#include "game_ui.h"
 #include "game_thread.h"
 #include "frame_wait.h"
 
@@ -159,7 +160,10 @@ constexpr uint32_t kSchedulerPeriodsPerFrame = 144;
 // The refresh rate (float) the scheduler divides the timebase frequency by.
 constexpr uint32_t kSchedulerRefreshHz = 0x82CF0404;
 
-// Without a physics step for this long, no level is running.
+constexpr uint32_t kFrontendState = 0x82D08C98;
+constexpr uint32_t kCameraManager = 0x82D08B10;
+constexpr uint32_t kClockPaused = 0x82D572DC;
+// A gap in physics steps may indicate a menu or loading screen.
 constexpr int64_t kMenuAfterNs = 750'000'000;
 
 std::atomic<int64_t> g_last_level_step_ns{0};
@@ -404,7 +408,13 @@ REX_FUNC(sub_82718710) {
     int64_t last_step = g_last_level_step_ns.load(std::memory_order_relaxed);
     // The photo mode pauses the level, which stops the physics step too; it is
     // still a level and keeps the gameplay frame rate.
-    g_in_menu = (!last_step || NowNs() - last_step > kMenuAfterNs) && !FreecamWorldFrozen();
+    // A long shader compile can also interrupt physics. Keep the gameplay
+    // deadline if the unpaused level still owns a camera and a running clock.
+    const bool step_overdue = !last_step || NowNs() - last_step > kMenuAfterNs;
+    g_in_menu = step_overdue && !FreecamWorldFrozen() &&
+                !(game_ui::LevelRunning(LoadGuestU32(base, kFrontendState)) &&
+                  LoadGuestU32(base, kClockPaused) != 1 && LoadGuestU32(base, kCameraManager) &&
+                  LoadGuestU32(base, kClockRunning));
     uint32_t refresh_bits = LoadGuestU32(base, kSchedulerRefreshHz);
     float refresh_hz;
     std::memcpy(&refresh_hz, &refresh_bits, sizeof(refresh_hz));
@@ -489,7 +499,39 @@ REX_FUNC(sub_826B8068) {
   __imp__sub_826B8068(ctx, base);
 }
 
+namespace {
+// Terminating a guest inside a host mutex can strand a lock on Windows or
+// force an unwind through noexcept code on Linux. Park the main thread
+// outside the game and its host calls until TerminateTitle stops it.
+enum class FrameState { Running, Closing, Parked };
+std::atomic<FrameState> g_frame_state{FrameState::Running};
+}  // namespace
+
+void ResetFrameShutdown() {
+  g_frame_state.store(FrameState::Running, std::memory_order_release);
+}
+
+void PrepareFrameShutdown() {
+  g_frame_state.store(FrameState::Closing, std::memory_order_release);
+  // Loading, a blocked game or a close during boot may never reach a tick.
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+  while (g_frame_state.load(std::memory_order_acquire) != FrameState::Parked) {
+    if (std::chrono::steady_clock::now() >= deadline) {
+      REXLOG_INFO("Shutdown: no frame boundary within 200 ms");
+      return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  REXLOG_INFO("Shutdown: reached frame boundary");
+}
+
 REX_FUNC(sub_82867D60) {
+  if (g_frame_state.load(std::memory_order_acquire) == FrameState::Closing) {
+    g_frame_state.store(FrameState::Parked, std::memory_order_release);
+    while (g_frame_state.load(std::memory_order_acquire) == FrameState::Parked) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  }
   const uint64_t now = rex::chrono::Clock::QueryGuestTickCount();
   const uint64_t period =
       uint64_t(double(rex::chrono::Clock::guest_tick_frequency()) / kMenuLogicHz);

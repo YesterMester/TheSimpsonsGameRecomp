@@ -23,11 +23,12 @@ import secrets
 import shutil
 import signal
 import socket
+import ssl
 import struct
 import subprocess
 import sys
-import threading
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -35,6 +36,11 @@ import urllib.request
 import zipfile
 import zlib
 from pathlib import Path
+
+try:
+    import tomllib
+except ImportError:  # older system Python launchers
+    tomllib = None
 
 if __package__:
     from . import mod_packages
@@ -65,7 +71,7 @@ else:
 # at build time, so packaged builds always know exactly which release they
 # are (otherwise every launcher shipped inside vX.Y.Z.W would compare itself
 # against its own release and nag "update available" forever).
-VERSION = "0.0.7.1"
+VERSION = "0.0.7.2"
 MODKIT_APP = "--modkit" in sys.argv
 
 FROZEN = getattr(sys, "frozen", False)
@@ -326,6 +332,17 @@ SETTINGS_SCHEMA = {
     # chosen once at swapchain creation - hence the restart flag.
     "vsync": ("bool", True, True),
     "present_letterbox": ("bool", True, False),
+    # Shape of the picture on screen: "auto" keeps the one the game drew,
+    # "fill" stretches it, or 16:9, 16:10, 21:9, 4:3.
+    "present_aspect_ratio": ("str", "auto", False),
+    # Widescreen (simpsons/src/widescreen.cpp): the game renders at the
+    # window's shape (16:10 on the Steam Deck, wider on phones and ultrawide
+    # monitors) with a wider view; the HUD follows the screen and the menus
+    # keep their 16:9 shape. Off renders the original 16:9 picture.
+    "widescreen": ("bool", False, True),
+    # Gameplay camera field of view as a multiple of the original (1 = as
+    # made); the game applies changes as it plays.
+    "field_of_view": ("float", 1.0, False),
     # quality
     "resolution_scale": ("int", 1, True),
     # Shadow maps at the original resolution while the rest renders at 2x / 3x
@@ -340,13 +357,30 @@ SETTINGS_SCHEMA = {
     "present_fsr_sharpness_reduction": ("float", 0.2, True),   # stops, 0 = sharpest
     # FXAA works on every backend since 0.0.6.0 (it used to show a black
     # screen with Vulkan on the Steam Deck); new installs start with it.
-    "swap_post_effect": ("str", "fxaa", True),     # none, fxaa, fxaa_extreme
+    "swap_post_effect": ("str", "fxaa", True),     # none, fxaa, fxaa_extreme, smaa
+    # Story videos (1280x720) upscaled with FSR 1 when drawn larger, at a
+    # render resolution of 2x or more, and how much they're sharpened (Vulkan;
+    # tools/rexglue-sdk/src/graphics/vulkan/video_upscale.cpp).
+    "video_upscaling": ("bool", False, False),
+    "video_upscaling_sharpness": ("float", 0.5, False),
     # The black ink outlines (simpsons/src/ink_outlines.cpp): original, soft or
     # off; the soft lines' darkness; and their colour as RRGGBB (000000 =
     # black, the original). Patched when the game loads, hence the restart.
     "ink_outlines": ("str", "original", True),
     "ink_outline_strength": ("float", 0.6, True),
     "ink_outline_color": ("str", "000000", True),
+    # Width of the ink outlines as a multiple of the original one-pixel line
+    # (Vulkan; the game's edge pass samples farther, set as it draws).
+    "ink_line_weight": ("float", 1.0, False),
+    # Sharp outlines at a render resolution of 2x or more: the grey rim around
+    # them doesn't grow with the picture. 1x stays as it was.
+    "ink_line_sharp": ("bool", True, False),
+    # Lighting of the cel shading as multiples of the original (Vulkan, live):
+    # the characters' shadows on the ground, their rim light, the scenery's
+    # light.
+    "light_shadow_strength": ("float", 1.0, False),
+    "light_rim": ("float", 1.0, False),
+    "light_scene": ("float", 1.0, False),
     # The characters' eyes (simpsons/src/eye_shading.cpp): "clean" reads the
     # artists' no-rim-shadow flag with a tolerance, "original" keeps the
     # speckled shadow of the Xbox 360 game. Patched when the game loads.
@@ -360,11 +394,14 @@ SETTINGS_SCHEMA = {
     "color_saturation": ("float", 1.0, True),
     "color_contrast": ("float", 1.0, True),
     "color_brightness": ("float", 0.0, True),
+    # The look the in-game menu shows as chosen.
+    "visual_style": ("str", "original", True),
     # Frame rate in levels (0 = unlimited) and in menus (30 as made, 0 = the
     # same as in levels); simpsons/src/frame_pacing.cpp.
     "frame_rate": ("int", 60, True),
     "menu_frame_rate": ("int", 30, True),
     # input
+    "camera_deadzone": ("int", -1, False),
     "mnk_mode": ("bool", False, True),
     "mnk_sensitivity": ("float", 1.0, False),
     "mnk_invert_y": ("bool", False, False),
@@ -409,7 +446,12 @@ SETTINGS_SCHEMA = {
         "bind_console": "Backtick",
         "bind_freecam": "F6",
         "bind_photo_mode": "F8",
+        "bind_photo_capture": "F10",
+        "bind_photo_filter": "F11",
     }.items()},
+    # The photo mode's filter (simpsons/src/photo_mode.cpp; Vulkan): none, bw,
+    # sepia, vintage, noir, vivid or comic.
+    "photo_filter": ("str", "none", False),
     # game
     "user_language": ("int", 1, True),
     "mods_language": ("str", "", True),
@@ -422,9 +464,11 @@ SETTINGS_SCHEMA = {
     # Windows), "vulkan", "d3d12" or the experimental "d3d11" (Windows) to
     # force one. Chosen at startup.
     "gpu": ("str", "", True),
-    "vulkan_device": ("str", "", True),
+    "vulkan_device": ("int", -1, True),
     # renderer: "native" = GPU render targets; "fsi" = Xbox EDRAM emulated in
-    # the pixel shader (accurate fallback). Vulkan only; chosen at startup.
+    # the pixel shader (accurate fallback, Vulkan only); "experimental" = native
+    # with the scene drawn by matas234's renderer (Vulkan and D3D12). Chosen at
+    # startup.
     "render_target_path_vulkan": ("str", "native", True),
     # Native GPU API calls (simpsons/src/native_gpu_calls.cpp): direct native
     # draw builders, bounded state flushes, and fast vertex/constant paths.
@@ -492,16 +536,21 @@ def _fmt(v, typ):
     if typ == "bool":
         return "true" if v else "false"
     if typ == "str":
-        return f'"{v}"'
+        return json.dumps(v, ensure_ascii=False)
     return str(v)
 
 
 def _parse(raw, typ):
     raw = raw.strip()
+    if typ == "str":
+        if raw.startswith('"'):
+            return json.JSONDecoder().raw_decode(raw)[0]
+        if raw.startswith("'"):
+            return raw[1:].partition("'")[0]
+        return raw.partition("#")[0].strip()
+    raw = raw.partition("#")[0].strip()
     if typ == "bool":
         return raw.lower() == "true"
-    if typ == "str":
-        return raw.strip('"')
     if typ == "float":
         return float(raw)
     return int(raw)
@@ -514,8 +563,17 @@ def read_settings():
     stored = {}
     file_version = 0
     legacy_refresh = None
-    for line in GAME_TOML.read_text(encoding="utf-8").splitlines():
+    in_table = in_block = False
+    for line in GAME_TOML.read_text(encoding="utf-8-sig").splitlines():
         s = line.strip()
+        # Older launchers could append their block inside a user's last table.
+        if s in (SETTINGS_BEGIN, SETTINGS_END):
+            in_block = s == SETTINGS_BEGIN
+            continue
+        if s.startswith("["):
+            in_table = True
+        if in_table and not in_block:
+            continue
         if s.startswith(SETTINGS_VERSION_MARKER):
             try:
                 file_version = int(s[len(SETTINGS_VERSION_MARKER):].strip())
@@ -527,7 +585,11 @@ def read_settings():
             key = key.strip()
             if key in SETTINGS_SCHEMA:
                 try:
-                    stored[key] = _parse(raw, SETTINGS_SCHEMA[key][0])
+                    if key == "vulkan_device":
+                        # Migrate device indices saved as strings, including "" for auto.
+                        stored[key] = int(_parse(raw, "str") or -1)
+                    else:
+                        stored[key] = _parse(raw, SETTINGS_SCHEMA[key][0])
                 except ValueError:
                     pass
             elif key == "video_mode_refresh_rate":
@@ -550,12 +612,22 @@ def read_settings():
     return values
 
 
+_settings_lock = threading.Lock()
+
+
 def write_settings(new_values):
+    with _settings_lock:
+        return _write_settings(new_values)
+
+
+def _write_settings(new_values):
     values = read_settings()
     for k, v in new_values.items():
         if k not in SETTINGS_SCHEMA:
             continue
         typ = SETTINGS_SCHEMA[k][0]
+        if k == "vulkan_device" and v == "":
+            v = -1
         values[k] = (bool(v) if typ == "bool" else str(v) if typ == "str"
                      else float(v) if typ == "float" else int(v))
     language = values["mods_language"].strip()
@@ -563,8 +635,10 @@ def write_settings(new_values):
         raise ValueError("Use a mod language code such as fr or pt-BR")
     values["mods_language"] = language.lower().replace("_", "-")
     lines = []
+    tables = []
+    shaders = LAUNCHER_DIR / "ui" / "native_shaders"
     if GAME_TOML.exists():
-        text = GAME_TOML.read_text(encoding="utf-8")
+        text = GAME_TOML.read_text(encoding="utf-8-sig")
         file_version = 0
         for line in text.splitlines():
             s = line.strip()
@@ -586,7 +660,24 @@ def write_settings(new_values):
                 continue
             if in_block:
                 continue
+            if tables or s.startswith("["):
+                tables.append(line)
+                continue
             key = s.partition("=")[0].strip()
+            if "resolution_scale" in new_values and key in (
+                    "draw_resolution_scale_x", "draw_resolution_scale_y"):
+                continue
+            if key == "aot_shader_path" and "=" in s:
+                # Repair the automatic absolute path after moving a package.
+                # Leave custom shader directories and explicit opt-outs alone.
+                try:
+                    old = _parse(s.partition("=")[2], "str")
+                except ValueError:
+                    old = ""
+                if (old.replace("\\", "/").rstrip("/").endswith("/ui/native_shaders")
+                        and not Path(old).is_dir()
+                        and (shaders.is_dir() or (BUILD_DIR / "native_shaders").is_dir())):
+                    continue
             if "=" in s and not s.startswith("#") and (
                     key in SETTINGS_SCHEMA or key in DERIVED_KEYS or key in LEGACY_KEYS
                     or key in ("draw_telemetry", "perf_log_csv", "shader_inventory_csv",
@@ -609,7 +700,6 @@ def write_settings(new_values):
         # shader assets there so their first update also receives the new set.
         # Windows packages keep them in native_shaders next to simpsons.exe,
         # where the game finds them without a setting.
-        shaders = LAUNCHER_DIR / "ui" / "native_shaders"
         if shaders.is_dir():
             defaults["aot_shader_path"] = str(shaders)
         # The managed block below writes these itself. A second copy outside
@@ -636,7 +726,21 @@ def write_settings(new_values):
     if dropped:
         startup_log(f"simpsons.toml: dropped earlier copies of {', '.join(sorted(set(dropped)))} "
                     "(a key may appear once; the managed block's value is kept)")
-    GAME_TOML.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if tables:
+        lines.extend(["", *tables])
+    content = "\n".join(lines) + "\n"
+    if tomllib is not None:
+        tomllib.loads(content)
+    # Never expose a partial file to a concurrent launch. Keep symlinks intact.
+    target = GAME_TOML.resolve()
+    tmp = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=target.parent,
+                                      prefix=target.name + ".", delete=False)
+    try:
+        with tmp:
+            tmp.write(content)
+        os.replace(tmp.name, target)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     return values
 
 
@@ -738,23 +842,23 @@ def patch_skip_intro(enable):
 GAMEFLOW_LUA = "simpsons_gameflow.lua"
 EPISODE_NAMES = {
     "SPR_HUB": "Springfield (hub)",
-    "LAND_OF_CHOCOLATE": "Land of Chocolate (original start)",
+    "LAND_OF_CHOCOLATE": "The Land of Chocolate (original start)",
     "BARTMAN_BEGINS": "Bartman Begins",
     "EIGHTY_BITES": "Around the World in 80 Bites",
     "TREEHUGGER": "Lisa the Tree Hugger",
     "MOB_RULES": "Mob Rules",
     "CHEATER": "Enter the Cheatrix",
-    "DOLPHINS": "Day of the Dolphins",
-    "COLOSSAL_DONUT": "The Colossal Donut",
-    "SPRINGFIELD_STOOD_STILL": "The Day the Earth Stood Stupid",
+    "DOLPHINS": "The Day of the Dolphin",
+    "COLOSSAL_DONUT": "Shadow of the Colossal Donut",
+    "SPRINGFIELD_STOOD_STILL": "Invasion of the Yokel-Snatchers",
     "BARGAIN_BIN": "Bargain Bin",
     "GAME_HUB": "Video game world (hub)",
     "NEVERQUEST": "NeverQuest",
     "GRAND_THEFT_SCRATCHY": "Grand Theft Scratchy",
     "MEDAL_OF_HOMER": "Medal of Homer",
     "BIG_SUPER": "Big Super Happy Fun Fun Game",
-    "RHYMES_WITH_COMPLAINING": "Rhymes with Complaining",
-    "MEET_THY_PLAYER": "Meet Thy Player",
+    "RHYMES_WITH_COMPLAINING": "Five Characters in Search of an Author",
+    "MEET_THY_PLAYER": "Game Over",
 }
 _EPISODE_RE = re.compile(r'^([ \t]*)episode\s*=\s*NewEpisode\(\s*game\s*,\s*"([A-Za-z0-9_]+)"', re.M)
 _SET_DEFAULT_RE = re.compile(r'^[ \t]*episode:SetDefault\(\)[^\r\n]*', re.M)
@@ -1044,12 +1148,11 @@ def game_running_pids():
         own = [game_proc.pid]
     else:
         own = []
-    if PLAT == "Windows":
-        # Both desktop applications must observe the same native process.
-        # pgrep is unavailable on a normal Windows installation.
-        return sorted(set(own + modkit_process.windows_game_pids(GAME_BIN)))
-    if PLAT == "Linux":
-        return sorted(set(own + modkit_process.linux_game_pids(GAME_BIN)))
+    if PLAT in ("Windows", "Linux"):
+        # The launcher and Modkit share the same launch lock.
+        find_pids = (modkit_process.windows_game_pids if PLAT == "Windows"
+                     else modkit_process.linux_game_pids)
+        return sorted({*own, *find_pids(GAME_BIN)})
     try:
         out = subprocess.run(["pgrep", "-x", GAME_BIN.name[:15]], capture_output=True, text=True,
                              **POPEN_NO_WINDOW)
@@ -1189,7 +1292,13 @@ def _change_mod(body):
     try:
         action = body.get("action")
         if action == "install":
-            item = mod_packages.install(Path(body.get("path", "")).resolve(), MODS_DIR)
+            selected = body.get("path")
+            if not isinstance(selected, str) or not selected or "\0" in selected:
+                raise ValueError("Choose a mod package ZIP file.")
+            archive = Path(selected).resolve()
+            if archive.suffix.lower() != ".zip" or not archive.is_file():
+                raise ValueError("Choose a mod package ZIP file.")
+            item = mod_packages.install(archive, MODS_DIR)
             return {"ok": True, "msg": item["name"] + " installed. Enable it when you are ready."}
         if action == "enable":
             if not modkit_ready():
@@ -1265,44 +1374,68 @@ def browse_roots():
     if PLAT == "Windows":
         # Drive letters, probed per call so USB drives plugged in while the
         # launcher is open still show up.
-        drives = [Path(f"{d}:\\") for d in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"]
-        return [Path.home()] + [d for d in drives if d.is_dir()]
+        import ctypes
+        mask = ctypes.windll.kernel32.GetLogicalDrives()
+        return [Path.home()] + [Path(f"{d}:\\") for i, d in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+                                if mask & (1 << i)]
     return [Path.home(), Path("/run/media"), Path("/media"), Path("/mnt")]
 
 
 def browse(path_str, kind="iso"):
     roots = browse_roots()
     if not path_str:
-        entries = [{"name": str(r), "path": str(r), "dir": True} for r in roots if r.is_dir()]
+        entries = [{"name": str(r), "path": str(r), "dir": True} for r in roots
+                   if PLAT == "Windows" or r.is_dir()]
         return {"path": "", "up": None, "entries": entries}
     # Only folders inside one of the starting locations can be listed. realpath
     # resolves ".." and symlinks before the check, and the trailing separator
     # on both sides keeps /home/deck from also matching /home/deck2.
-    prefixes = tuple(os.path.join(os.path.realpath(r), "") for r in roots)
-    folder = os.path.join(os.path.realpath(path_str), "")
-    if folder.startswith(prefixes):
-        return _browse_folder(folder, prefixes, kind)
-    return _browse_folder(os.path.join(os.path.realpath(Path.home()), ""), prefixes, kind)
+    # A Windows drive root already covers all resolved paths on that drive.
+    # Resolving every drive can block on disconnected network shares.
+    prefixes = tuple(os.path.normcase(os.path.join(str(r) if PLAT == "Windows" and r == r.parent
+                                                   else os.path.realpath(r), "")) for r in roots)
+    try:
+        # A mapped network drive resolves to its \\server\share path, which is
+        # not below any drive letter: keep the letter the player chose.
+        resolve = os.path.abspath if PLAT == "Windows" else os.path.realpath
+        folder = resolve(path_str) if isinstance(path_str, str) else ""
+    except (OSError, ValueError):
+        folder = ""
+    if not folder or not os.path.normcase(os.path.join(folder, "")).startswith(prefixes):
+        folder = os.path.realpath(Path.home())
+    return _browse_folder(folder, prefixes, kind)
 
 
 def _browse_folder(folder, prefixes, kind="iso"):
     p = Path(folder)
     entries = []
+    error = ""
+    extensions = (".zip",) if kind == "mod" else (".iso", ".xiso", ".360", ".img")
     try:
-        for child in sorted(p.iterdir(), key=lambda c: (not c.is_dir(), c.name.lower())):
-            if child.name.startswith("."):
-                continue
-            if child.is_dir():
-                entries.append({"name": child.name, "path": str(child), "dir": True})
-            elif child.suffix.lower() in ((".zip",) if kind == "mod" else (".iso", ".xiso", ".360", ".img")):
-                entries.append({"name": child.name, "path": str(child), "dir": False,
-                                "size_mb": child.stat().st_size // (1 << 20)})
-    except OSError:
-        pass
+        with os.scandir(p) as children:
+            for child in children:
+                if child.name.startswith("."):
+                    continue
+                try:
+                    if child.is_symlink():
+                        target = os.path.realpath(child.path)
+                        if not os.path.normcase(os.path.join(target, "")).startswith(prefixes):
+                            continue
+                    if child.is_dir():
+                        entries.append({"name": child.name, "path": child.path, "dir": True})
+                    elif child.name.lower().endswith(extensions) and child.is_file():
+                        entries.append({"name": child.name, "path": child.path, "dir": False,
+                                        "size_mb": child.stat().st_size // (1 << 20)})
+                except OSError:
+                    # Removable media and links can disappear during enumeration.
+                    continue
+    except OSError as exc:
+        error = exc.strerror or "Could not read this folder."
+    entries.sort(key=lambda entry: (not entry["dir"], entry["name"].casefold()))
     # ".." goes back to the starting locations once it would leave them.
     parent = p.parent
-    inside = parent != p and os.path.join(str(parent), "").startswith(prefixes)
-    return {"path": str(p), "up": str(parent) if inside else "", "entries": entries[:400]}
+    inside = parent != p and os.path.normcase(os.path.join(str(parent), "")).startswith(prefixes)
+    return {"path": str(p), "up": str(parent) if inside else "", "entries": entries, "error": error}
 
 
 # -------------------------------------------------------------------- art
@@ -1396,7 +1529,7 @@ def _generate_art_locked(force):
                 out.unlink(missing_ok=True)
                 continue
             data = out.read_bytes()
-            digest = hashlib.sha1(data).hexdigest()
+            digest = hashlib.sha256(data).hexdigest()
             if digest in seen:
                 out.unlink(missing_ok=True)
                 continue
@@ -1639,7 +1772,7 @@ def restore_saves(name):
     # Only a backup from the list the launcher shows can be restored: the name
     # must match one of those files exactly, so it can't lead anywhere else.
     src = next((p for p in BACKUPS_DIR.glob("saves-*.zip") if p.name == name), None)
-    if src is None or not src.is_file():
+    if src is None or src.is_symlink() or not src.is_file():
         return False, "backup not found"
     if game_running_pids():
         return False, "Stop the game before restoring saves"
@@ -1660,13 +1793,15 @@ def restore_saves(name):
 # (regenerated locally from the player's own files), gamedata/, and
 # simpsons.toml (the player's own runtime settings).
 if PLAT == "Windows":
-    UPDATE_MANAGED_PATHS = ["simpsons.exe", "simpsons-modkit.json", "modkit_streams.exe", "extract-xiso.exe",
+    UPDATE_MANAGED_PATHS = ["simpsons.exe", "recomplauncher.json", "simpsons-modkit.json",
+                            "modkit_streams.exe", "extract-xiso.exe",
                             "extract-xiso-runtime", "extract-xiso-source.json",
                             "licenses/extract-xiso", "ffmpeg.exe", "simpsons-modkit.exe",
                             "README.md", "build_variant.txt", "native_shaders"]
     UPDATE_GLOB_PATHS = ["*.dll"]
 else:
-    UPDATE_MANAGED_PATHS = ["simpsons", "simpsons-modkit.json", "modkit_streams", "extract-xiso", "launcher/ui",
+    UPDATE_MANAGED_PATHS = ["simpsons", "recomplauncher.json", "simpsons-direct.sh",
+                            "simpsons-modkit.json", "modkit_streams", "extract-xiso", "launcher/ui",
                             "launcher/launcher.py", "launcher/simpsons-launcher.sh",
                             "launcher/simpsons-launcher", "launcher/simpsons-modkit", "launcher/simpsons-modkit.sh",
                             "launcher/licenses", "Play.sh", "Modkit.sh", "README.md",
@@ -1746,6 +1881,24 @@ def missing_release_files():
     return [rel for rel in UPDATE_ADDED_PATHS if not (ROOT / rel).exists()]
 
 
+def _open_release(request, timeout):
+    """Use system trust first. Retry a missing issuer with bundled Mozilla roots."""
+    try:
+        return urllib.request.urlopen(request, timeout=timeout)
+    except urllib.error.URLError as error:
+        if (not isinstance(error.reason, ssl.SSLCertVerificationError)
+                or error.reason.verify_code not in (2, 20, 21)
+                or os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR")):
+            raise
+        try:
+            import certifi
+        except ImportError:
+            raise error from None
+        context = ssl.create_default_context()
+        context.load_verify_locations(cafile=certifi.where())
+        return urllib.request.urlopen(request, timeout=timeout, context=context)
+
+
 def check_updates():
     repo = CONFIG.get("github_repo", "")
     if not repo:
@@ -1761,7 +1914,7 @@ def check_updates():
                 f"https://api.github.com/repos/{repo}/releases/tags/v{VERSION}",
                 headers={"User-Agent": f"simpsons-launcher/{VERSION}"})
             try:
-                with urllib.request.urlopen(req, timeout=8) as r:
+                with _open_release(req, timeout=8) as r:
                     own = json.loads(r.read())
             except urllib.error.HTTPError:
                 own = {}
@@ -1786,7 +1939,7 @@ def check_updates():
             f"https://api.github.com/repos/{repo}/releases/latest",
             headers={"User-Agent": f"simpsons-launcher/{VERSION}"})
         try:
-            with urllib.request.urlopen(req, timeout=8) as r:
+            with _open_release(req, timeout=8) as r:
                 data = json.loads(r.read())
         except urllib.error.HTTPError as e:
             if e.code == 404:
@@ -1855,7 +2008,7 @@ def apply_update():
             tmp = Path(tmp)
             archive_path = tmp / url.split("/")[-1]
             req = urllib.request.Request(url, headers={"User-Agent": f"simpsons-launcher/{VERSION}"})
-            with urllib.request.urlopen(req, timeout=120) as r, open(archive_path, "wb") as f:
+            with _open_release(req, timeout=120) as r, open(archive_path, "wb") as f:
                 shutil.copyfileobj(r, f)
 
             update_state.update(apply_msg="Extracting...")
@@ -1865,7 +2018,9 @@ def apply_update():
                     z.extractall(extract_dir)
             else:
                 with tarfile.open(archive_path) as t:
-                    t.extractall(extract_dir)
+                    # Reject special files and escaping paths, retaining safe
+                    # relative library symlinks in Linux packages.
+                    t.extractall(extract_dir, filter="data")
 
             # The archive's own top-level layout is flat (matches ROOT
             # directly) -- but a .zip made from a single top-level folder
@@ -2011,6 +2166,19 @@ def _tail_file(path, n, max_bytes=131072):
         return []
 
 
+def _log_ends(path):
+    """The start of a game log, which names the devices in use, and its end."""
+    try:
+        with open(path, "rb") as f:
+            start = f.read(1 << 16).decode("utf-8", "replace").splitlines()[:300]
+    except OSError:
+        return []
+    end = _tail_file(path, 1000, 1 << 20)
+    if path.stat().st_size <= 1 << 16 and len(end) < 1000:
+        return end  # short enough to be whole
+    return start + ["[...]"] + end
+
+
 def _gpu_perf_device():
     """sysfs perf node of the first GPU exposing amdgpu's busy% (Steam Deck
     and most AMD cards). None elsewhere -- sampling degrades gracefully."""
@@ -2123,6 +2291,8 @@ def describe_exit_code(code):
         except (ValueError, AttributeError):
             name = f"signal {-code}"
         return f"{code} (killed by {name})"
+    if code >= 0xC0000000:  # Windows reports a crash as its exception code
+        return f"{code} (crashed, 0x{code:08X})"
     return f"{code} (error)"
 
 
@@ -2151,6 +2321,12 @@ def diagnose_exit(code, duration, log_text):
             except (ValueError, AttributeError):
                 name = f"signal {sig}"
             verdict = f"The game crashed ({name})."
+            hints.append("Create a support bundle and attach it to a GitHub issue: it says "
+                         "where the game crashed.")
+    elif code is not None and code >= 0xC0000000:
+        verdict = f"The game crashed (0x{code:08X})."
+        hints.append("Create a support bundle and attach it to a GitHub issue: it says "
+                     "where the game crashed.")
     else:
         verdict = f"The game exited with error code {code}."
     if any(s in low for s in ("device lost", "vk_error_device_lost", "gpu hang", "gpu hung",
@@ -2361,8 +2537,10 @@ def create_support_bundle():
             engine_logs = sorted((BUILD_DIR / "logs").glob("simpsons_*.log"),
                                  key=lambda p: p.stat().st_mtime, reverse=True)[:2]
             for elog in engine_logs:
-                z.writestr(f"engine-logs/{elog.name}",
-                           "\n".join(_tail_file(elog, 1000, 1 << 20)) + "\n")
+                z.writestr(f"engine-logs/{elog.name}", "\n".join(_log_ends(elog)) + "\n")
+            # Where the game crashed (tools/rexglue-sdk/src/core/crash_report.cpp).
+            for crash in sorted((BUILD_DIR / "logs").glob("crash-*.txt"), reverse=True)[:3]:
+                z.write(crash, f"engine-logs/{crash.name}")
             if CAPTURE_DIR.is_dir():
                 for cap in CAPTURE_DIR.iterdir():
                     if cap.is_file():
@@ -2613,6 +2791,21 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None):
             return False, ("Game data is incomplete: the movies folder is missing from "
                            f"{GAMEDATA}. Re-run the install from your ISO in the "
                            "Install tab.")
+        if PLAT == "Windows":
+            # Check the redistributable DLLs imported by simpsons.exe and rexruntimerd.dll.
+            import ctypes
+            missing = []
+            for dll in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
+                        "msvcp140_atomic_wait.dll"):
+                try:
+                    ctypes.WinDLL(dll)
+                except OSError:
+                    missing.append(dll)
+            if missing:
+                return False, ("Windows is missing the Microsoft Visual C++ runtime "
+                               f"({', '.join(missing)}). Install the latest x64 redistributable from "
+                               "https://aka.ms/vs/17/release/vc_redist.x64.exe and press "
+                               "Play again.")
         if (installed_build_variant() or VARIANT_DEFAULT) == VARIANT_DEFAULT and \
                 (FROZEN or installed_build_variant()) and not cpu_runs_default_build():
             return False, ("This build needs a CPU with AVX2 (Intel from 2013 or AMD from "
@@ -2626,24 +2819,11 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None):
             auto_backup_saves()
         # Re-sync the managed settings block so default migrations apply on
         # launch, not only when the player next touches a setting.
-        write_settings({})
+        try:
+            write_settings({})
+        except (OSError, ValueError) as error:
+            return False, f"Could not save {GAME_TOML.name}. {error}"
         if PLAT == "Windows":
-            # The game exe links the Microsoft C++ runtime. Without it, Windows
-            # kills the process at startup with the famously unhelpful
-            # 0xc0000142 dialog - catch that here and say what to install.
-            import ctypes
-            missing = []
-            for dll in ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"):
-                try:
-                    ctypes.WinDLL(dll)
-                except OSError:
-                    missing.append(dll)
-            if missing:
-                return False, ("Windows is missing the Microsoft Visual C++ runtime "
-                               f"({', '.join(missing)}), so the game would fail to start "
-                               "with error 0xc0000142. Install the x64 redistributable from "
-                               "https://aka.ms/vs/17/release/vc_redist.x64.exe and press "
-                               "Play again.")
             runtime_dll = BUILD_DIR / "rexruntimerd.dll"
             if FROZEN and not runtime_dll.exists():
                 return False, (f"rexruntimerd.dll is missing from {BUILD_DIR} - the game "
@@ -2850,13 +3030,19 @@ def _add_to_steam():
 
 
 def tail_game_log(n=60):
-    logs = sorted((BUILD_DIR / "logs").glob("simpsons_*.log"),
-                  key=lambda p: p.stat().st_mtime, reverse=True)
-    if not logs:
-        return []
     try:
-        return logs[0].read_text(errors="replace").splitlines()[-n:]
-    except Exception:
+        log = max((BUILD_DIR / "logs").glob("simpsons_*.log"),
+                  key=lambda p: p.stat().st_mtime, default=None)
+        if log is None:
+            return []
+        with log.open("rb") as file:
+            end = file.seek(0, os.SEEK_END)
+            start = max(0, end - 256 * 1024)
+            file.seek(start)
+            if start:
+                file.readline(end - start)
+            return file.read(end - file.tell()).decode("utf-8", errors="replace").splitlines()[-n:]
+    except OSError:
         return []
 
 
@@ -2911,8 +3097,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             html = html.replace("__THEME__", CONFIG.get("ui_theme", "system"))
             return self._send(200, html.encode(), "text/html; charset=utf-8")
         if path == "/launcher-language.js":
-            script = (UI_DIR / "launcher-language.js").read_bytes()
-            return self._send(200, script, "text/javascript; charset=utf-8")
+            return self._send(200, (UI_DIR / "launcher-language.js").read_bytes(),
+                              "text/javascript; charset=utf-8")
         if path == "/api/ping":
             return self._send(200, {"app": "simpsons-launcher", "version": VERSION})
         if path == "/mission-editor.js":
@@ -2940,7 +3126,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/art/"):
             name = path[len("/art/"):]
             for f in ART_DIR.glob("hero*.jpg"):
-                if f.name == name:
+                if f.name == name and not f.is_symlink() and f.is_file():
                     return self._send(200, f.read_bytes(), "image/jpeg")
         if path == "/icon.png":
             f = LAUNCHER_DIR / "icon.png"
@@ -2949,7 +3135,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path.startswith("/fonts/"):
             name = path[len("/fonts/"):]
             for f in (UI_DIR / "fonts").glob("*.ttf"):
-                if f.name == name:
+                if f.name == name and not f.is_symlink() and f.is_file():
                     return self._send(200, f.read_bytes(), "font/ttf")
         return self._send(404, {"error": "not found"})
 
@@ -2986,8 +3172,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/settings":
             try:
                 return self._send(200, {"values": write_settings(body.get("values", {}))})
-            except ValueError as error:
-                return self._send(400, {"error": str(error)})
+            except (OSError, ValueError, TypeError) as error:
+                return self._send(400, {"ok": False, "msg": str(error), "error": str(error)})
         if path == "/api/install":
             if install_state["running"]:
                 return self._send_api(409, {"ok": False, "msg": "install already running"})
@@ -3148,6 +3334,13 @@ def finish_update_before_window():
     os.execv(str(script), [str(script)] + sys.argv[1:])
 
 
+def _configure_webengine():
+    # Legacy Windows drivers can show a fully interactive but blank WebEngine
+    # window. Only change the launcher, and respect explicit Chromium flags.
+    if PLAT == "Windows" and installed_build_variant() == VARIANT_NO_AVX2:
+        os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu")
+
+
 def run_native(url):
     """Native desktop window via PySide6 QWebEngineView."""
     # Source checkouts may keep PySide6 locally; release executables bundle it.
@@ -3155,6 +3348,7 @@ def run_native(url):
     if vendor_dir.is_dir() and str(vendor_dir) not in sys.path:
         sys.path.insert(0, str(vendor_dir))
 
+    _configure_webengine()
     from PySide6.QtCore import QTimer, QUrl
     from PySide6.QtGui import QIcon
     from PySide6.QtWebEngineWidgets import QWebEngineView

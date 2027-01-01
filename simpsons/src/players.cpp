@@ -41,6 +41,9 @@
 #include <rex/logging.h>
 #include <rex/ppc.h>
 
+REXCVAR_DEFINE_INT32(camera_deadzone, -1, "Input",
+                     "Camera cutoff per axis in percent after stick response (-1 = original)")
+    .range(-1, 90);
 REXCVAR_DEFINE_BOOL(debug_menu_log_players, false, "Game",
                     "Log the players' fields every few seconds (for development)");
 REXCVAR_DEFINE_INT32(debug_menu_log_players_frames, 150, "Game",
@@ -87,12 +90,6 @@ std::atomic<uint64_t> g_ragdoll_settings_revision{0};
 NpcAvatarInfo g_npc_avatar;
 uint64_t g_avatar_player_lifetime = 0;
 bool g_avatar_hid_player = false;
-struct PendingLibraryNpc {
-  bool active = false;
-  size_t asset_index = 0;
-  std::string stream;
-};
-PendingLibraryNpc g_pending_npc;
 
 struct PlayerMotion {
   std::array<float, 3> prev_pos{};
@@ -292,7 +289,6 @@ bool RestoreDefaultCharacter(PPCContext& ctx, uint8_t* base) {
   bool hid_player = false;
   {
     std::lock_guard lock(g_features_mutex);
-    g_pending_npc = {};
     if (!g_npc_avatar.active) return false;
     player_lifetime = g_avatar_player_lifetime;
     npc_lifetime = g_npc_avatar.npc_lifetime;
@@ -549,7 +545,6 @@ size_t TriggerNearbyRagdolls(PPCContext& ctx, uint8_t* base, float radius) {
 void ResetSessionState() {
   std::lock_guard lock(g_features_mutex);
   g_npc_avatar = {};
-  g_pending_npc = {};
   g_player_motion.clear();
   g_avatar_player_lifetime = 0;
   g_avatar_hid_player = false;
@@ -579,7 +574,7 @@ void TickFeatures(PPCContext& ctx, uint8_t* base) {
     }
     if (!settings.enabled) {
       g_pending_hit_entities.clear();
-      g_player_motion.clear();
+      if (!g_npc_avatar.active) g_player_motion.clear();
     }
   }
   for (const auto& [lifetime, body] : restore) {
@@ -595,30 +590,10 @@ void TickFeatures(PPCContext& ctx, uint8_t* base) {
   g_feature_time += dt;
   {
     std::lock_guard lock(g_features_mutex);
-    if (!settings.enabled && !g_npc_avatar.active && !g_pending_npc.active) return;
+    if (!settings.enabled && !g_npc_avatar.active) return;
   }
 
-  // 1. Check pending library NPC play-as request
-  {
-    PendingLibraryNpc pending;
-    {
-      std::lock_guard lock(g_features_mutex);
-      if (g_pending_npc.active &&
-          (g_pending_npc.stream.empty() || spawn_sources::IsReady(g_pending_npc.stream))) {
-        pending = g_pending_npc;
-        g_pending_npc.active = false;
-      } else if (g_pending_npc.active &&
-                 spawn_sources::DebugStatus().phase == spawn_sources::Phase::failed) {
-        g_pending_npc.active = false;
-      }
-    }
-    if (pending.active) {
-      spawner::WarmCatalog(base);
-      PlayAsLibraryNpc(ctx, base, pending.asset_index);
-    }
-  }
-
-  // 2. Track player positions and velocities
+  // Track player positions and velocities.
   const auto player_list = List(base);
   std::erase_if(g_player_motion, [&](const auto& entry) {
     return std::none_of(player_list.begin(), player_list.end(),
@@ -637,27 +612,34 @@ void TickFeatures(PPCContext& ctx, uint8_t* base) {
     m.valid = true;
   }
 
-  // 3. A costume preview follows exactly the family actor it hid. Restore
+  // A costume preview follows exactly the family actor it hid. Restore
   // on a handover, native force-show, destruction or unsupported transform.
-  const auto avatar = ActiveNpcAvatar();
+  NpcAvatarInfo avatar;
+  uint64_t player_lifetime = 0;
+  bool hid_player = false;
+  {
+    // Keep the lease even if the NPC's address has already expired.
+    std::lock_guard lock(g_features_mutex);
+    avatar = g_npc_avatar;
+    player_lifetime = g_avatar_player_lifetime;
+    hid_player = g_avatar_hid_player;
+  }
   if (avatar.active) {
-    uint64_t player_lifetime = 0;
-    bool hid_player = false;
-    {
-      std::lock_guard lock(g_features_mutex);
-      player_lifetime = g_avatar_player_lifetime;
-      hid_player = g_avatar_hid_player;
-    }
     const auto player = spawner::Address(player_lifetime);
     const auto npc = spawner::Address(avatar.npc_lifetime);
     const bool controlled = player && std::any_of(player_list.begin(), player_list.end(),
         [&](const Player& item) { return item.entity == player && item.input_player == 0; });
     const auto transform = controlled ? entity_transform::Get(ctx, base, player) : std::nullopt;
-    if (!npc || !hid_player || !transform || !entity_transform::Set(ctx, base, npc, *transform))
+    if (!npc || !hid_player || !transform || !entity_transform::Set(ctx, base, npc, *transform)) {
       RestoreDefaultCharacter(ctx, base);
+    } else {
+      const auto& velocity = g_player_motion.at(player).velocity;
+      spawner::FollowAvatarAnimation(ctx, base, avatar.npc_lifetime, player, avatar.name,
+                                     std::hypot(velocity[0], velocity[2]), dt);
+    }
   }
 
-  // 4. Experimental root-motion knockdowns
+  // Experimental root-motion knockdowns
   if (!RagdollModEnabled()) return;
 
   std::vector<uint64_t> hit_entities;

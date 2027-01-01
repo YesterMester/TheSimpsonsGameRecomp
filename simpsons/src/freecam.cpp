@@ -41,6 +41,7 @@
 #include "modkit_input.h"
 #include "players.h"
 #include "native_ragdoll_preview.h"
+#include "photo_mode.h"
 #include "spawner.h"
 #include "spawn_sources.h"
 
@@ -792,6 +793,10 @@ REX_FUNC(sub_82B766A8) {
     if ((pressed & kPadB) && g_applied) {
       RequestTeleport();
     }
+    if (g_frozen.load(std::memory_order_relaxed)) {
+      // The photo mode: the D-pad takes photos and changes the filter.
+      photo_mode::Buttons(pressed);
+    }
     g_pad = pad;
     if (g_hold_until_neutral && !g_applied && pad.buttons == 0 && pad.lt < 30 && pad.rt < 30 &&
         Axis(pad.lx, 7849) == 0 && Axis(pad.ly, 7849) == 0 && Axis(pad.rx, 8689) == 0 &&
@@ -833,6 +838,7 @@ REX_FUNC(sub_82691540) {
     g_frozen = want;
     REXLOG_INFO("[freecam] photo mode {}", want ? "on: level paused" : "off");
   }
+  photo_mode::Tick(want);
   __imp__sub_82691540(ctx, base);
 }
 
@@ -864,6 +870,7 @@ REX_FUNC(sub_82691530) {
       g_frozen = false;
       REXLOG_INFO("[freecam] photo mode off: level unloading");
     }
+    photo_mode::Tick(false);
   }
   __imp__sub_82691530(ctx, base);
 }
@@ -874,9 +881,10 @@ static bool HudHidden() {
 }
 
 REX_FUNC(sub_826D5CB0) {
-  // With a screen of game_ui.cpp open the HUD pass still runs, to draw it, and
-  // only the HUD's own movies are left out (sub_8272BA10).
-  if (HudHidden() && !game_ui::IsOpen()) {
+  // With a screen of game_ui.cpp open, or one of its notices (the photo
+  // mode's), the HUD pass still runs, to draw it, and only the HUD's own
+  // movies are left out (sub_8272BA10). A photo clears the notice first.
+  if (HudHidden() && !game_ui::IsOpen() && !game_ui::Notifying()) {
     ctx.r3.u64 = 1;
     return;
   }

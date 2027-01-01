@@ -136,7 +136,7 @@ static int cin_read_header(AVFormatContext *s)
     st->codecpar->channel_layout = AV_CH_LAYOUT_MONO;
     st->codecpar->sample_rate = 22050;
     st->codecpar->bits_per_coded_sample = 8;
-    st->codecpar->bit_rate = st->codecpar->sample_rate * st->codecpar->bits_per_coded_sample * st->codecpar->channels;
+    st->codecpar->bit_rate = (int64_t)st->codecpar->sample_rate * st->codecpar->bits_per_coded_sample * st->codecpar->channels;
 
     return 0;
 }

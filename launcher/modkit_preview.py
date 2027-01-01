@@ -124,8 +124,30 @@ class GameLibrary(QWidget):
         row = QHBoxLayout()
         self.search = QLineEdit(); self.search.setPlaceholderText('Search every installed archive…'); self.search.setClearButtonEnabled(True)
         self.search.setObjectName('gameLibrarySearch'); row.addWidget(self.search, 1)
-        self.category = QComboBox(); self.category.addItem('All types', ''); row.addWidget(self.category)
+        self.category = QComboBox(); self.category.addItem('All categories', ''); row.addWidget(self.category)
         button = QPushButton('Search'); button.clicked.connect(self.start_search); row.addWidget(button)
+        layout.addLayout(row)
+        self.search.setPlaceholderText('Name, path, class or ID…')
+        self.search.setToolTip('Combine words in any order. Try frink gamehub or part of a resource ID.')
+        row = QHBoxLayout()
+        self.folder, self.kind, self.usage = QComboBox(), QComboBox(), QComboBox()
+        self.folder.addItem('All folders', '')
+        self.kind.addItem('All types', '')
+        for label, value in [('All uses', ''), ('Models and meshes', 'models'),
+                             ('Linked to objects', 'linked'), ('No object link', 'unlinked'),
+                             ('Loose files', 'loose')]:
+            self.usage.addItem(label, value)
+        for selector, title in ((self.folder, 'Episode or folder'), (self.kind, 'Native resource type'),
+                                (self.usage, 'Asset use')):
+            selector.setAccessibleName(title)
+            selector.setToolTip(title)
+            selector.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            selector.setMinimumContentsLength(7)
+            selector.activated.connect(self.start_search)
+            row.addWidget(selector, 1)
+        self.reset = QPushButton('Reset')
+        self.reset.clicked.connect(self.reset_filters)
+        row.addWidget(self.reset)
         layout.addLayout(row)
         self.items = LibraryAssetList(); self.items.setObjectName('wholeGameAssets'); self.items.setUniformItemSizes(True)
         self.items.setMouseTracking(True);self.items.itemEntered.connect(lambda item:self.hovered.emit(item.data(Qt.UserRole)))
@@ -157,24 +179,54 @@ class GameLibrary(QWidget):
         self.connected = self.ready = self.blocked = self.offline_ready = False; self.update_controls()
 
     def query(self):
-        return dict(text=self.search.text()[:160], category=self.category.currentData() or '', offset=self.offset, limit=80)
+        # The native limit counts UTF-8 bytes.
+        text = self.search.text().encode('utf-8')[:160].decode('utf-8', 'ignore')
+        query = dict(text=text, category=self.category.currentData() or '', offset=self.offset, limit=80)
+        for key, box in (('folder', self.folder), ('native_class', self.kind), ('usage', self.usage)):
+            if box.currentData():
+                query[key] = box.currentData()
+        return query
+
+    def reset_filters(self):
+        self.search.clear()
+        for box in (self.category, self.folder, self.kind, self.usage):
+            box.setCurrentIndex(0)
+        self.start_search()
 
     def start_search(self, *_):
         self.debounce.stop(); self.offset = 0; self.searchRequested.emit()
 
     def page(self, direction):
-        self.offset = max(0, self.offset + 80 * direction); self.searchRequested.emit()
+        if self.debounce.isActive():
+            self.start_search()
+            return
+        self.offset = max(0, self.offset + 80 * direction)
+        self.searchRequested.emit()
 
     def accept(self, result):
         self.total = result['total']; self.items.clear(); self.current = None
         for asset in result['items']:
-            item = QListWidgetItem(asset['name'] + '  ·  ' + asset['category']); item.setData(Qt.UserRole, asset)
-            item.setToolTip(asset['source']); self.items.addItem(item)
-        category = self.category.currentData()
-        self.category.clear(); self.category.addItem('All types', '')
-        for name in sorted(result.get('categories', [])):
-            self.category.addItem(name, name)
-        self.category.setCurrentIndex(max(0, self.category.findData(category)))
+            locations = asset.get('locations', [])
+            path = locations[0].get('stream', '') if locations else ''
+            kind = asset.get('native_class') or asset['category']
+            label = '  ·  '.join(filter(None, (asset['name'], kind, path.split('/')[0])))
+            item = QListWidgetItem(label)
+            item.setData(Qt.UserRole, asset)
+            item.setToolTip('\n'.join(filter(None, (asset.get('native_name'), asset['source'], path, asset.get('id')))))
+            self.items.addItem(item)
+        if result.get('ready'):
+            for box, title, values in ((self.category, 'All categories', result.get('categories', [])),
+                                       (self.folder, 'All folders', result.get('folders', [])),
+                                       (self.kind, 'All types', result.get('native_classes', []))):
+                current = box.currentData()
+                box.clear()
+                box.addItem(title, '')
+                for name in sorted(values):
+                    box.addItem(name, name)
+                box.setCurrentIndex(max(0, box.findData(current)))
+            if self.offset and self.offset >= self.total:
+                self.start_search()
+                return
         self.count.setText((f"{self.offset + 1:,}–{self.offset + len(result['items']):,} of {self.total:,}" if self.total else 'No matching resources')
                            if result.get('ready') else f"Indexing archives: {result.get('files', 0):,} / {result.get('total_files', 0):,}")
         self.index_ready = result.get('ready', False); self.update_controls()

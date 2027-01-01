@@ -176,8 +176,8 @@ void FUNCC(ff_h264_idct_add16)(uint8_t *dst, const int *block_offset, int16_t *b
     for(i=0; i<16; i++){
         int nnz = nnzc[ scan8[i] ];
         if(nnz){
-            if(nnz==1 && ((dctcoef*)block)[i*16]) FUNCC(ff_h264_idct_dc_add)(dst + block_offset[i], block + i*16*sizeof(pixel), stride);
-            else                                  FUNCC(ff_h264_idct_add   )(dst + block_offset[i], block + i*16*sizeof(pixel), stride);
+            if(nnz==1 && ((dctcoef*)block)[i*16]) FUNCC(ff_h264_idct_dc_add)(dst + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
+            else                                  FUNCC(ff_h264_idct_add   )(dst + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
         }
     }
 }
@@ -185,8 +185,8 @@ void FUNCC(ff_h264_idct_add16)(uint8_t *dst, const int *block_offset, int16_t *b
 void FUNCC(ff_h264_idct_add16intra)(uint8_t *dst, const int *block_offset, int16_t *block, int stride, const uint8_t nnzc[15*8]){
     int i;
     for(i=0; i<16; i++){
-        if(nnzc[ scan8[i] ])             FUNCC(ff_h264_idct_add   )(dst + block_offset[i], block + i*16*sizeof(pixel), stride);
-        else if(((dctcoef*)block)[i*16]) FUNCC(ff_h264_idct_dc_add)(dst + block_offset[i], block + i*16*sizeof(pixel), stride);
+        if(nnzc[ scan8[i] ])             FUNCC(ff_h264_idct_add   )(dst + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
+        else if(((dctcoef*)block)[i*16]) FUNCC(ff_h264_idct_dc_add)(dst + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
     }
 }
 
@@ -195,8 +195,8 @@ void FUNCC(ff_h264_idct8_add4)(uint8_t *dst, const int *block_offset, int16_t *b
     for(i=0; i<16; i+=4){
         int nnz = nnzc[ scan8[i] ];
         if(nnz){
-            if(nnz==1 && ((dctcoef*)block)[i*16]) FUNCC(ff_h264_idct8_dc_add)(dst + block_offset[i], block + i*16*sizeof(pixel), stride);
-            else                                  FUNCC(ff_h264_idct8_add   )(dst + block_offset[i], block + i*16*sizeof(pixel), stride);
+            if(nnz==1 && ((dctcoef*)block)[i*16]) FUNCC(ff_h264_idct8_dc_add)(dst + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
+            else                                  FUNCC(ff_h264_idct8_add   )(dst + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
         }
     }
 }
@@ -206,9 +206,9 @@ void FUNCC(ff_h264_idct_add8)(uint8_t **dest, const int *block_offset, int16_t *
     for(j=1; j<3; j++){
         for(i=j*16; i<j*16+4; i++){
             if(nnzc[ scan8[i] ])
-                FUNCC(ff_h264_idct_add   )(dest[j-1] + block_offset[i], block + i*16*sizeof(pixel), stride);
+                FUNCC(ff_h264_idct_add   )(dest[j-1] + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
             else if(((dctcoef*)block)[i*16])
-                FUNCC(ff_h264_idct_dc_add)(dest[j-1] + block_offset[i], block + i*16*sizeof(pixel), stride);
+                FUNCC(ff_h264_idct_dc_add)(dest[j-1] + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
         }
     }
 }
@@ -219,18 +219,18 @@ void FUNCC(ff_h264_idct_add8_422)(uint8_t **dest, const int *block_offset, int16
     for(j=1; j<3; j++){
         for(i=j*16; i<j*16+4; i++){
             if(nnzc[ scan8[i] ])
-                FUNCC(ff_h264_idct_add   )(dest[j-1] + block_offset[i], block + i*16*sizeof(pixel), stride);
+                FUNCC(ff_h264_idct_add   )(dest[j-1] + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
             else if(((dctcoef*)block)[i*16])
-                FUNCC(ff_h264_idct_dc_add)(dest[j-1] + block_offset[i], block + i*16*sizeof(pixel), stride);
+                FUNCC(ff_h264_idct_dc_add)(dest[j-1] + block_offset[i], (int16_t *)((dctcoef *)block + i * 16), stride);
         }
     }
 
     for(j=1; j<3; j++){
         for(i=j*16+4; i<j*16+8; i++){
             if(nnzc[ scan8[i+4] ])
-                FUNCC(ff_h264_idct_add   )(dest[j-1] + block_offset[i+4], block + i*16*sizeof(pixel), stride);
+                FUNCC(ff_h264_idct_add   )(dest[j-1] + block_offset[i+4], (int16_t *)((dctcoef *)block + i * 16), stride);
             else if(((dctcoef*)block)[i*16])
-                FUNCC(ff_h264_idct_dc_add)(dest[j-1] + block_offset[i+4], block + i*16*sizeof(pixel), stride);
+                FUNCC(ff_h264_idct_dc_add)(dest[j-1] + block_offset[i+4], (int16_t *)((dctcoef *)block + i * 16), stride);
         }
     }
 }

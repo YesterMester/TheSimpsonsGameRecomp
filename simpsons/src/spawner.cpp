@@ -23,6 +23,7 @@
 #include "host_memory.h"
 #include "assets.h"
 #include "asset_selection.h"
+#include "avatar_motion.h"
 #include "asset_names.h"
 #include "compiled_objects.h"
 #include "resource_id.h"
@@ -831,6 +832,11 @@ uint64_t WorldEpoch() {
   return g_source_epoch.load(std::memory_order_acquire);
 }
 
+bool IsAvatarClass(std::string_view name) {
+  const auto category = CategoryOf(name);
+  return category == "People" || category == "Enemies" || category == "Bosses";
+}
+
 std::map<uint32_t, std::string> PlaceableClasses(const uint8_t* base) {
   std::lock_guard lock(g_mutex);
   std::map<uint32_t, std::string> result;
@@ -1133,20 +1139,88 @@ std::vector<AnimClipInfo> ListEntityAnimations(const uint8_t* base, uint32_t ent
   return clips;
 }
 
+namespace {
+struct AnimationState {
+  uint32_t player = 0, bank = 0, table = 0;
+  bool operator==(const AnimationState&) const = default;
+};
+
+AnimationState ReadAnimation(const uint8_t* base, uint32_t entity) {
+  if (!base || !entity || !Readable(entity, 320)) return {};
+  const auto player = LoadGuestU32(base, entity + 248);
+  if (!Plausible(player) || !Readable(player, 192)) return {};
+  const auto bank = LoadGuestU32(base, player + 4);
+  if (!Plausible(bank) || !Readable(bank, 56)) return {};
+  const auto table = LoadGuestU32(base, bank + 48);
+  if (!Plausible(table) || !Readable(table, 24)) return {};
+  return {player, bank, table};
+}
+
+bool StartClip(PPCContext& ctx, uint8_t* base, uint32_t player, uint32_t key, bool loop) {
+  // 827922E0 writes a 44-byte transition record and takes the index
+  // modulo capacity. A newly streamed actor may not have this ring yet.
+  const auto ring = LoadGuestU32(base, player + 136);
+  const auto cursor = simpsons::LoadGuestU16(base, player + 140);
+  const auto capacity = simpsons::LoadGuestU16(base, player + 142);
+  if (cursor >= capacity || capacity > 32767 || !Plausible(ring) ||
+      !Readable(ring, uint32_t(capacity) * 44)) return false;
+  uint32_t played = 0;
+  return CallGuest(ctx, base, 0x827867C0, {player, key, 0u, uint32_t(loop)}, &played) &&
+         (played & 0xFF);
+}
+}  // namespace
+
+void FollowAvatarAnimation(PPCContext& ctx, uint8_t* base, uint64_t lifetime,
+                           uint32_t controlled, std::string_view name, float speed, float dt) {
+  // The game thread owns the single player-one preview. Rebind on replacement
+  // or a bank change, never enumerate hundreds of clips per frame.
+  struct Binding {
+    uint64_t lifetime = 0;
+    AnimationState source, target;
+    players::AvatarMotion motion;
+    uint32_t last = 0;
+    float retry = 0;
+  };
+  static Binding binding;
+  const auto entity = Address(lifetime);
+  const auto target = ReadAnimation(base, entity);
+  if (!target.player || (LoadGuestU32(base, entity + 220) & 2u)) return;
+  const auto source = ReadAnimation(base, controlled);
+  const auto current = LoadGuestU32(base, target.player + 16);
+  {
+    std::lock_guard lock(g_mutex);
+    if (auto it = g_anim_overrides.find(lifetime); it != g_anim_overrides.end()) {
+      if (it->second.paused || it->second.loop || it->second.clip_key == current) return;
+      g_anim_overrides.erase(it);
+    }
+  }
+  if (lifetime != binding.lifetime || source != binding.source || target != binding.target) {
+    binding = {};
+    binding.lifetime = lifetime;
+    binding.source = source;
+    binding.target = target;
+    binding.motion.Bind(name, ListEntityAnimations(base, controlled),
+                        ListEntityAnimations(base, entity));
+  }
+  const auto key = source.player ? LoadGuestU32(base, source.player + 16) : 0;
+  const auto action = binding.motion.Select(key, speed);
+  binding.retry -= dt;
+  if (!action.key || action.key == current ||
+      (action.key == binding.last && (!action.loop || binding.retry > 0))) return;
+  binding.last = action.key;
+  binding.retry = 0.15f;
+  if (!StartClip(ctx, base, target.player, action.key, action.loop))
+    binding.last = 0;
+}
+
 bool PlayEntityAnimation(PPCContext& ctx, uint8_t* base, uint32_t entity, uint32_t clip_key,
                          bool loop, float speed) {
   if (!entity || !Readable(entity, 320) || !clip_key || speed != 1.0f) return false;
   const auto clips = ListEntityAnimations(base, entity);
   if (std::none_of(clips.begin(), clips.end(),
                    [&](const auto& clip) { return clip.key == clip_key; })) return false;
-  const uint32_t anim_player = LoadGuestU32(base, entity + 248);
-  if (!Plausible(anim_player) || !Readable(anim_player, 160)) return false;
-
-  // Ensure animation playback is unpaused on the entity first.
-  uint32_t played = 0;
-  if (!CallGuest(ctx, base, 0x827867C0,
-                 {anim_player, clip_key, 0u, uint32_t(loop)}, &played) || !(played & 0xFF))
-    return false;
+  const auto state = ReadAnimation(base, entity);
+  if (!state.player || !StartClip(ctx, base, state.player, clip_key, loop)) return false;
   if (!CallGuest(ctx, base, 0x82695260, {entity})) return false;
   const auto lt = Observe(entity);
   if (lt) {
@@ -1183,8 +1257,7 @@ bool SetEntityAnimationPaused(uint8_t* base, uint32_t entity, bool paused) {
 
 bool IsEntityAnimationPaused(const uint8_t* base, uint32_t entity) {
   if (!entity || !Readable(entity, 260)) return false;
-  return !ListEntityAnimations(base, entity).empty() &&
-         (LoadGuestU32(base, entity + 220) & 2u) != 0;
+  return (LoadGuestU32(base, entity + 220) & 2u) != 0;
 }
 
 bool StopEntityAnimation(PPCContext& ctx, uint8_t* base, uint32_t entity) {
@@ -1245,6 +1318,8 @@ uint32_t PlayAnimationFromLibrary(PPCContext& ctx, uint8_t* base, size_t asset_i
   if (clip_index >= clips.size()) return 0;
   const uint32_t clip_key = clips[clip_index].key;
   if (target_mode == AnimTargetMode::kCurrentPlayer) {
+    if (const auto avatar = players::ActiveNpcAvatar(); avatar.active)
+      return PlayEntityAnimation(ctx, base, avatar.entity, clip_key, loop) ? avatar.entity : 0;
     for (const auto& player : players::List(base))
       if (player.input_player == 0 && PlayEntityAnimation(ctx, base, player.entity, clip_key, loop))
         return player.entity;

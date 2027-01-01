@@ -1968,11 +1968,13 @@ static int vtenc_cm_to_avpacket(
         sei_nalu_size = sizeof(start_code) + 1 + msg_size + 1;
     }
 
+    if (nalu_count < 0 || length_code_size > sizeof(start_code))
+        return AVERROR_INVALIDDATA;
     in_buf_size = CMSampleBufferGetTotalSampleSize(sample_buffer);
     out_buf_size = header_size +
                    in_buf_size +
                    sei_nalu_size +
-                   nalu_count * ((int)sizeof(start_code) - (int)length_code_size);
+                   (size_t)nalu_count * (sizeof(start_code) - length_code_size);
 
     status = ff_alloc_packet2(avctx, pkt, out_buf_size, out_buf_size);
     if (status < 0)

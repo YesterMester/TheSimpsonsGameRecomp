@@ -865,8 +865,8 @@ static void reallocBuffers(PPContext *c, int width, int height, int stride, int 
     }
 
     reallocAlign((void **)&c->deintTemp, 2*width+32);
-    reallocAlign((void **)&c->nonBQPTable, qpStride*mbHeight*sizeof(int8_t));
-    reallocAlign((void **)&c->stdQPTable, qpStride*mbHeight*sizeof(int8_t));
+    reallocAlign((void **)&c->nonBQPTable, (size_t)qpStride*mbHeight*sizeof(int8_t));
+    reallocAlign((void **)&c->stdQPTable, (size_t)qpStride*mbHeight*sizeof(int8_t));
     reallocAlign((void **)&c->forcedQPTable, mbWidth*sizeof(int8_t));
 }
 

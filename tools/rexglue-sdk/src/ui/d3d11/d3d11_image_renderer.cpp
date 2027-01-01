@@ -39,11 +39,13 @@ float4 main(float4 position : SV_Position) : SV_Target {
     value.b = float(gamma_data.Load(index.b*4) & 1023)/1023;
     value.a = 1;
   } else if (gamma_mode == 2) {
+    // The ramp holds 10-bit values shifted left by 6, so its 1 is 0xFFC0
+    // (1023 << 6), as in the other renderers' gamma passes.
     uint3 index = uint3(saturate(value.rgb)*1023 + 0.5);
     [unroll] for (uint component=0; component<3; ++component) {
       uint packed = gamma_data.Load(((index[component] >> 3)*3+component)*4);
       value[component] = min((float(packed & 65535) +
-          float((packed >> 16)*(index[component] & 7))*0.125)/65535, 1);
+          float((packed >> 16)*(index[component] & 7))*0.125)*(1.0/65472.0), 1);
     }
     value.a = 1;
   }

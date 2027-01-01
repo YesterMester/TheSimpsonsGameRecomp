@@ -144,9 +144,12 @@ bool D3D12Provider::Initialize() {
 
   // Load optional D3DCompiler_47.dll.
   pfn_d3d_disassemble_ = nullptr;
+  pfn_d3d_compile_ = nullptr;
   library_d3dcompiler_ = LoadLibraryW(L"D3DCompiler_47.dll");
   if (library_d3dcompiler_) {
     pfn_d3d_disassemble_ = pD3DDisassemble(GetProcAddress(library_d3dcompiler_, "D3DDisassemble"));
+    // The swap post-processing passes (graphics/d3d12/swap_post.cpp).
+    pfn_d3d_compile_ = pD3DCompile(GetProcAddress(library_d3dcompiler_, "D3DCompile"));
     if (pfn_d3d_disassemble_ == nullptr) {
       REXLOG_DEBUG(
           "Failed to get D3DDisassemble from D3DCompiler_47.dll, DXBC "

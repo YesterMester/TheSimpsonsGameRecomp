@@ -50,9 +50,9 @@ Read a loaded game text ID as UTF-8, including active native language packs. IDs
 
 Returns: found and text.
 
-## `game.assets.search(category, text, offset, limit, resource_id)`
+## `game.assets.search(category, text, offset, limit, resource_id, folder, native_class, usage)`
 
-Search the game-wide resource library by category, name or a 32-digit native resource_id. Locations include native resource GUIDs when the named header provides one. Indexing is asynchronous; asset identities are not loaded entity templates.
+Search the game-wide resource library by words in names, IDs, native classes and paths or an exact 32-digit resource_id. Combine category, folder, native_class and usage (linked, unlinked, models, loose). Results include folders and native_classes for filtering. Locations include native resource GUIDs when the named header provides one. Indexing is asynchronous; asset identities are not loaded entity templates.
 
 Returns: index progress, categories and a bounded page of named resources.
 

@@ -24,6 +24,7 @@
 #include <mutex>
 #include <queue>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -71,7 +72,7 @@ class VulkanPipelineCache {
   bool Initialize();
   void Shutdown();
   void InitializeShaderStorage(const std::filesystem::path& cache_root, uint32_t title_id,
-                               bool blocking);
+                               bool blocking, std::span<const uint8_t> executable);
   void ShutdownShaderStorage();
   void EndSubmission();
 

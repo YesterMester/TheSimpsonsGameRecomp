@@ -85,10 +85,10 @@ static void mpeg_er_decode_mb(void *opaque, int ref, int mv_dir, int mv_type,
                  s->mb_y * 16 * s->linesize +
                  s->mb_x * 16;
     s->dest[1] = s->current_picture.f->data[1] +
-                 s->mb_y * (16 >> s->chroma_y_shift) * s->uvlinesize +
+                 (ptrdiff_t)s->mb_y * (16 >> s->chroma_y_shift) * s->uvlinesize +
                  s->mb_x * (16 >> s->chroma_x_shift);
     s->dest[2] = s->current_picture.f->data[2] +
-                 s->mb_y * (16 >> s->chroma_y_shift) * s->uvlinesize +
+                 (ptrdiff_t)s->mb_y * (16 >> s->chroma_y_shift) * s->uvlinesize +
                  s->mb_x * (16 >> s->chroma_x_shift);
 
     if (ref)
@@ -112,7 +112,7 @@ int ff_mpeg_er_init(MpegEncContext *s)
     er->mb_stride   = s->mb_stride;
     er->b8_stride   = s->b8_stride;
 
-    er->er_temp_buffer     = av_malloc(s->mb_height * s->mb_stride * (4*sizeof(int) + 1));
+    er->er_temp_buffer     = av_malloc((size_t)s->mb_height * s->mb_stride * (4*sizeof(int) + 1));
     er->error_status_table = av_mallocz(mb_array_size);
     if (!er->er_temp_buffer || !er->error_status_table)
         goto fail;

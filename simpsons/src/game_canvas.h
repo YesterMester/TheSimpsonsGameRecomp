@@ -113,6 +113,8 @@ class Canvas {
   uint8_t* base_;
   uint32_t manager_ = 0, camera_ = 0, font_ = 0, raster_ = 0;
   float width_ = 0, height_ = 0;
+  // Raster pixels per layout pixel (widescreen menus; 1 otherwise).
+  float space_x_ = 1, space_y_ = 1;
   float atlas_width_ = 0, atlas_height_ = 0, white_u_ = 0, white_v_ = 0;
   float z_ = 0, depth_ = 0;
   uint32_t saved_raster_ = 0, saved_states_[6] = {};

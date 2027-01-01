@@ -72,6 +72,8 @@ void BuildGuestDrawState(const RegisterFile& regs, reg::RB_DEPTHCONTROL depth,
   draw_util::GetHostViewportInfo(regs, scale_x, scale_y, true, D3D11_VIEWPORT_BOUNDS_MAX,
                                  D3D11_VIEWPORT_BOUNDS_MAX, false, depth, convert_depth_to_float24,
                                  true, pixel_shader_writes_depth, viewport);
+  const bool polygonal = draw_util::IsPrimitivePolygonal(regs);
+  draw_util::ApplyHostDepthOffset(regs, polygonal, depth, normalized_color_mask, viewport);
   state = DrawState::Default(viewport.xy_extent[0], viewport.xy_extent[1]);
   state.viewport = {float(viewport.xy_offset[0]),
                     float(viewport.xy_offset[1]),
@@ -84,7 +86,6 @@ void BuildGuestDrawState(const RegisterFile& regs, reg::RB_DEPTHCONTROL depth,
   state.scissor = {LONG(scissor.offset[0] * scale_x), LONG(scissor.offset[1] * scale_y),
                    LONG((scissor.offset[0] + scissor.extent[0]) * scale_x),
                    LONG((scissor.offset[1] + scissor.extent[1]) * scale_y)};
-  bool polygonal = draw_util::IsPrimitivePolygonal(regs);
   bool rasterization = draw_util::IsRasterizationPotentiallyDone(regs, polygonal);
   auto mode = regs.Get<reg::PA_SU_SC_MODE_CNTL>();
   bool cull_front = polygonal && mode.cull_front;
@@ -100,8 +101,8 @@ void BuildGuestDrawState(const RegisterFile& regs, reg::RB_DEPTHCONTROL depth,
   }
   float bias, slope;
   draw_util::GetPreferredFacePolygonOffset(regs, polygonal, slope, bias);
-  raster.DepthBias =
-      draw_util::GetD3D10IntegerPolygonOffset(regs.Get<reg::RB_DEPTH_INFO>().depth_format, bias);
+  // ApplyHostDepthOffset adds the constant part.
+  raster.DepthBias = 0;
   raster.SlopeScaledDepthBias =
       slope * xenos::kPolygonOffsetScaleSubpixelUnit * float(std::max(scale_x, scale_y));
   raster.DepthClipEnable = !regs.Get<reg::PA_CL_CLIP_CNTL>().clip_disable;

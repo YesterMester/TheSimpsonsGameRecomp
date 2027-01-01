@@ -367,7 +367,7 @@ static av_cold int cfhd_encode_init(AVCodecContext *avctx)
     if (s->planes != 4)
         return 0;
 
-    s->alpha = av_calloc(avctx->width * avctx->height, sizeof(*s->alpha));
+    s->alpha = av_calloc((size_t)avctx->width * avctx->height, sizeof(*s->alpha));
     if (!s->alpha)
         return AVERROR(ENOMEM);
 

@@ -128,7 +128,7 @@ int ff_argo_asf_fill_stream(AVFormatContext *s, AVStream *st, const ArgoASFFileH
                                           (ckhdr->num_samples / 2) *
                                           st->codecpar->channels;
 
-    st->codecpar->bit_rate              = st->codecpar->channels *
+    st->codecpar->bit_rate              = (int64_t)st->codecpar->channels *
                                           st->codecpar->sample_rate *
                                           st->codecpar->bits_per_coded_sample;
 
@@ -136,7 +136,7 @@ int ff_argo_asf_fill_stream(AVFormatContext *s, AVStream *st, const ArgoASFFileH
     st->start_time      = 0;
 
     if (fhdr->num_chunks == 1) {
-        st->duration        = ckhdr->num_blocks * ckhdr->num_samples;
+        st->duration        = (int64_t)ckhdr->num_blocks * ckhdr->num_samples;
         st->nb_frames       = ckhdr->num_blocks;
     }
 

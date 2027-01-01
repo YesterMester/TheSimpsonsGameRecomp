@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare bounded device draw-header stores in live and owned recorded buffers."""
+"""Compare bounded draw and state stores in live and owned recorded buffers."""
 import argparse
 import hashlib
 import json
@@ -16,9 +16,23 @@ def reference_source(root):
     functions += [(16, "sub_824529C0", 1)]
     functions += [(17, name, 1) for name in
                   ["sub_82455570", "sub_8246AEF0", "sub_8246AF58", "sub_8246C750"]]
-    pieces = []; hashes = {}; registers = []; state_stores = []
+    scissor_sites = {
+        "sub_82439C20": (16, "r31", "r10", "192"),
+        "sub_82452F10": (16, "r31", "r10", "416"),
+        "sub_8246AA30": (17, "r30", "r8", "144"),
+    }
+    functions += [(unit, name, 0) for name, (unit, *_) in scissor_sites.items()]
+    pieces = []
+    hashes = {}
+    registers = []
+    devices = []
+    kinds = []
     pattern = re.compile(r"REX_STORE_U32\(ea, simpsons::native_gpu_calls::DirectRingDrawHeader\(base, ctx.r31.u32, ea, ctx\.(r[0-9]+)\.u32\)\);")
     state_pattern = re.compile(r"REX_STORE_U32\(ea, simpsons::native_gpu_calls::DirectRingStateHeader\(base, ctx.r31.u32, ea, ctx\.(r[0-9]+)\.u32\)\);")
+    scissor_pattern = re.compile(
+        r"REX_STORE_U32\(ea, simpsons::native_gpu_calls::DirectRingScissorHeader"
+        r"\(base, ctx\.(r[0-9]+)\.u32, ea, ctx\.(r[0-9]+)\.u32, ctx\.r1\.u32, ([0-9]+)\)\);"
+    )
     for unit, name, expected in functions:
         file = root / f"simpsons/generated/default/simpsons_recomp.{unit}.cpp"
         body = extract(file, name)
@@ -26,16 +40,27 @@ def reference_source(root):
         if len(matches) != expected:
             raise RuntimeError("Direct draw header store inventory changed: " + name)
         states = list(state_pattern.finditer(body))
-        if len(states) != int(unit == 16 and name != "sub_824529C0" or name == "sub_8246C750"):
+        if len(states) != int(unit == 16 and expected == 2 or name == "sub_8246C750"):
             raise RuntimeError("Direct vertex-offset store inventory changed: " + name)
+        scissors = list(scissor_pattern.finditer(body))
+        expected_scissors = [scissor_sites[name][1:]] if name in scissor_sites else []
+        if [match.groups() for match in scissors] != expected_scissors:
+            raise RuntimeError("Direct scissor store inventory changed: " + name)
         hashes[name] = hashlib.sha256(body.encode()).hexdigest()
         original = pattern.sub(lambda m: "REX_STORE_U32(ea, ctx." + m[1] + ".u32);", body)
         original = state_pattern.sub(lambda m: "REX_STORE_U32(ea, ctx." + m[1] + ".u32);", original)
+        original = scissor_pattern.sub(lambda m: "REX_STORE_U32(ea, ctx." + m[2] + ".u32);", original)
         hashes[name + "_without_direct_header_stores"] = hashlib.sha256(original.encode()).hexdigest()
-        for m, state in [(m, False) for m in matches] + [(m, True) for m in states]:
-            i = len(registers); registers.append(m[1])
-            state_stores.append(state)
-            patched = m[0]; old = "REX_STORE_U32(ea, ctx." + m[1] + ".u32);"
+        stores = [(m, "kDraw", "r31", m[1]) for m in matches]
+        stores += [(m, "kVertexOffset", "r31", m[1]) for m in states]
+        stores += [(m, "kScissor", m[1], m[2]) for m in scissors]
+        for match, kind, device, register in stores:
+            i = len(registers)
+            registers.append(register)
+            devices.append(device)
+            kinds.append(kind)
+            patched = match[0]
+            old = f"REX_STORE_U32(ea, ctx.{register}.u32);"
             for native, statement in [(False, old), (True, patched)]:
                 prefix = "patched_" if native else "reference_"
                 pieces.append(f"void {prefix}{i}(PPCContext& ctx, uint8_t* base, uint32_t ea) {{\nREX_FUNC_PROLOGUE();\n{statement}\n}}\n")
@@ -43,15 +68,22 @@ def reference_source(root):
     for name in ["patched", "reference"]:
         pieces.append("const std::array<Store, " + str(len(registers)) + "> " + name + "_stores = {" + ",".join(name + "_" + str(i) for i in range(len(registers))) + "};\n")
     pieces.append("const std::array<PPCRegister PPCContext::*, " + str(len(registers)) + "> header_registers = {" + ",".join("&PPCContext::" + reg for reg in registers) + "};\n")
-    pieces.append("const std::array<bool, " + str(len(registers)) + "> state_stores = {" + ",".join("true" if state else "false" for state in state_stores) + "};\n")
+    pieces.append("const std::array device_registers = {" + ",".join("&PPCContext::" + reg for reg in devices) + "};\n")
+    pieces.append("enum class StoreKind { kDraw, kVertexOffset, kScissor };\n")
+    pieces.append("const std::array store_kinds = {" + ",".join("StoreKind::" + kind for kind in kinds) + "};\n")
     return "\n".join(pieces), hashes
 
 def inputs(root):
     return [root / p for p in (
         "simpsons/src/native_gpu_direct_draws.h", "simpsons/src/native_gpu_calls.h",
-        "simpsons/src/native_gpu_calls.cpp", "simpsons/src/guest_memory.h",
+        "simpsons/src/native_gpu_calls.cpp", "simpsons/src/native_gpu_state.cpp",
+        "simpsons/src/native_gpu_recorded.h", "simpsons/src/guest_memory.h",
         "simpsons/src/native_gpu_memory.h", "tools/bench/guest_memory_fixture.h",
+        "tools/rexglue-sdk/include/rex/graphics/native_gpu_calls.h",
+        "tools/rexglue-sdk/include/rex/graphics/native_gpu_constants.h",
         "tools/rexglue-sdk/include/rex/graphics/native_gpu_direct.h",
+        "tools/rexglue-sdk/include/rex/graphics/native_gpu_indirect.h",
+        "tools/rexglue-sdk/include/rex/graphics/native_gpu_program.h",
         "tools/rexglue-sdk/include/rex/graphics/native_gpu_state.h",
         "tools/rexglue-sdk/include/rex/graphics/native_gpu_predication.h",
         "tools/bench/native_gpu_direct_ring_check.cpp", "tools/native-renderer/check_gpu_direct_ring.py")]

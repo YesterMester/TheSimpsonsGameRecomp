@@ -1228,7 +1228,7 @@ static int decode_block(AVCodecContext *avctx, void *tdata,
         col = s->tile_attr.xSize * tile_x;
 
         if (line < s->ymin || line > s->ymax ||
-            s->xmin + col  < s->xmin ||  s->xmin + col  > s->xmax)
+            col < 0 || (int64_t)s->xmin + col > s->xmax)
             return AVERROR_INVALIDDATA;
 
         td->ysize = FFMIN(s->tile_attr.ySize, s->ydelta - tile_y * s->tile_attr.ySize);

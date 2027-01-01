@@ -435,7 +435,7 @@ int avpriv_do_elbg(int *points, int dim, int numpoints, int *codebook,
 
         memset(size_part, 0, numCB*sizeof(int));
 
-        memset(elbg->codebook, 0, elbg->numCB*dim*sizeof(int));
+        memset(elbg->codebook, 0, (size_t)elbg->numCB*dim*sizeof(int));
 
         for (i=0; i < numpoints; i++) {
             size_part[elbg->nearest_cb[i]]++;

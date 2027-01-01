@@ -175,6 +175,10 @@ class ReXApp : public ui::WindowedApp, public ui::WindowListener, public ui::Win
   /// PrepareModuleLaunch, main thread resume, background wait.
   virtual void LaunchModule();
 
+  /// Called on window close after audio callbacks finish, before guest termination.
+  /// Implementations may wait briefly for a safe point in the game loop.
+  virtual void OnBeforeTerminateTitle() {}
+
   // --- Accessors for subclass use ---
   Runtime* runtime() const { return runtime_.get(); }
   ui::Window* window() const { return window_.get(); }

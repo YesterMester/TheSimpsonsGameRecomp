@@ -41,6 +41,7 @@ The Simpsons Game.app/
 The Simpsons Game Launcher.app/
 game_data/
 build/
+.gradle/
 *.o
 *.so.orig
 *.so.bak*

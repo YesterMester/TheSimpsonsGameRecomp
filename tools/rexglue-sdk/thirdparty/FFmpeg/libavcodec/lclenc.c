@@ -68,7 +68,7 @@ static int encode_frame(AVCodecContext *avctx, AVPacket *pkt,
     LclEncContext *c = avctx->priv_data;
     int i, ret;
     int zret; // Zlib return code
-    int max_size = deflateBound(&c->zstream, avctx->width * avctx->height * 3);
+    int max_size = deflateBound(&c->zstream, (size_t)avctx->width * avctx->height * 3);
 
     if ((ret = ff_alloc_packet2(avctx, pkt, max_size, 0)) < 0)
         return ret;

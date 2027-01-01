@@ -21,6 +21,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
  */
 
+#include <limits.h>
 #include <stdint.h>
 #include <inttypes.h>
 
@@ -6688,7 +6689,11 @@ static int mov_init(AVFormatContext *s)
             }else if (st->codecpar->frame_size > 1){ /* assume compressed audio */
                 track->audio_vbr = 1;
             }else{
-                track->sample_size = (av_get_bits_per_sample(st->codecpar->codec_id) >> 3) * st->codecpar->channels;
+                const int64_t sample_size = (int64_t)(av_get_bits_per_sample(st->codecpar->codec_id) >> 3) *
+                                            st->codecpar->channels;
+                if (sample_size < 0 || sample_size > LONG_MAX)
+                    return AVERROR(EINVAL);
+                track->sample_size = (long)sample_size;
             }
             if (st->codecpar->codec_id == AV_CODEC_ID_ILBC ||
                 st->codecpar->codec_id == AV_CODEC_ID_ADPCM_IMA_QT) {

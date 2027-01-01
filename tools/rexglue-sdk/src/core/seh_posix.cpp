@@ -14,6 +14,7 @@ static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only")
 #include <signal.h>
 #include <cstdlib>  // std::abort()
 
+#include <rex/crash_report.h>
 #include <rex/platform/exceptions.h>
 
 namespace rex::platform {
@@ -31,9 +32,15 @@ int seh_filter(uint32_t /*code*/, void* /*ep*/) {
 }
 
 /// Signal handler for SIGSEGV/SIGBUS/SIGFPE/SIGILL
-static void signal_handler(int sig, siginfo_t* info, void* /*ucontext*/) {
+static void signal_handler(int sig, siginfo_t* info, void* ucontext) {
   // Only handle if we're in SEH-protected code
   if (!tls_seh_active) {
+    const uint64_t address = info ? reinterpret_cast<uint64_t>(info->si_addr) : 0;
+    rex::arch::WriteCrashReport(sig == SIGSEGV  ? "Segmentation fault"
+                                : sig == SIGBUS ? "Bus error"
+                                : sig == SIGFPE ? "Arithmetic error"
+                                                : "Illegal instruction",
+                                &address, ucontext);
     // Not in SEH region - restore default handler and re-raise
     signal(sig, SIG_DFL);
     raise(sig);

@@ -884,7 +884,10 @@ void XThread::SetActiveCpu(uint8_t cpu_index) {
       thread_->set_affinity_mask(uint64_t(1) << cpu_index);
     }
   } else {
-    REXSYS_WARN("Too few processor cores - scheduling will be wonky");
+    // The game sets its threads' processors every frame.
+    static std::atomic_flag warned;
+    if (!warned.test_and_set(std::memory_order_relaxed))
+      REXSYS_WARN("Too few processor cores - scheduling will be wonky");
   }
 }
 

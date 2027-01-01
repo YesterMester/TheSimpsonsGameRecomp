@@ -223,17 +223,17 @@ static int config_input(AVFilterLink *inlink)
 
         av_log(ctx, AV_LOG_DEBUG, "nox:%d noy:%d size:%d\n", p->nox, p->noy, size);
 
-        p->buffer_linesize = p->b * p->nox * sizeof(FFTComplex);
-        p->buffer[CURRENT] = av_calloc(p->b * p->noy, p->buffer_linesize);
+        p->buffer_linesize = (size_t)p->b * p->nox * sizeof(FFTComplex);
+        p->buffer[CURRENT] = av_calloc((size_t)p->b * p->noy, p->buffer_linesize);
         if (!p->buffer[CURRENT])
             return AVERROR(ENOMEM);
         if (s->nb_prev > 0) {
-            p->buffer[PREV] = av_calloc(p->b * p->noy, p->buffer_linesize);
+            p->buffer[PREV] = av_calloc((size_t)p->b * p->noy, p->buffer_linesize);
             if (!p->buffer[PREV])
                 return AVERROR(ENOMEM);
         }
         if (s->nb_next > 0) {
-            p->buffer[NEXT] = av_calloc(p->b * p->noy, p->buffer_linesize);
+            p->buffer[NEXT] = av_calloc((size_t)p->b * p->noy, p->buffer_linesize);
             if (!p->buffer[NEXT])
                 return AVERROR(ENOMEM);
         }

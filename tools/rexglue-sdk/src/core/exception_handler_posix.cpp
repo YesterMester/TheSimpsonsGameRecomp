@@ -19,6 +19,7 @@
 #include <cstring>
 
 #include <rex/assert.h>
+#include <rex/crash_report.h>
 #include <rex/logging.h>
 #include <rex/math.h>
 #include <rex/platform.h>
@@ -273,18 +274,19 @@ static void ExceptionHandlerCallback(int signal_number, siginfo_t* signal_info,
       return;
     }
   }
-#if REX_PLATFORM_MAC
-  // Unhandled fault: log PC/symbol and restore default handler so we don't spin forever.
-  Dl_info dl_info{};
-  const char* sym = (dladdr(reinterpret_cast<void*>(thread_context.pc), &dl_info) && dl_info.dli_sname)
-                        ? dl_info.dli_sname
-                        : "<unknown>";
-  REXLOG_ERROR("Unhandled signal {} at pc={:#018x} ({}) fault_addr={:#018x} far={:#018x}",
-               signal_number, thread_context.pc, sym,
-               reinterpret_cast<uint64_t>(signal_info->si_addr),
-               static_cast<uint64_t>(mcontext->__es.__far));
+
+  // Not ours. Returning would run into the same instruction again forever, so
+  // the game would freeze instead of closing.
+  const struct sigaction& original =
+      signal_number == SIGILL ? original_sigill_handler_ : original_sigsegv_handler_;
+  if ((original.sa_flags & SA_SIGINFO) && original.sa_sigaction) {
+    original.sa_sigaction(signal_number, signal_info, signal_context);
+    return;
+  }
+  const uint64_t address = reinterpret_cast<uint64_t>(signal_info->si_addr);
+  WriteCrashReport(signal_number == SIGILL ? "Illegal instruction" : "Segmentation fault", &address,
+                   signal_context);
   signal(signal_number, SIG_DFL);
-#endif
 }
 
 void ExceptionHandler::Install(Handler fn, void* data) {

@@ -117,13 +117,13 @@ final class LauncherArt {
                 attempts++;
                 if (frame == null || frame.length < 3) continue;
                 int width = frame[0], height = frame[1];
-                if (width <= 0 || height <= 0 || frame.length != 2 + width * height) continue;
+                if (width <= 0 || height <= 0 || frame.length != 2L + (long) width * height) continue;
                 Bitmap bitmap = Bitmap.createBitmap(frame, 2, width, width, height, Bitmap.Config.ARGB_8888);
                 ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 85, jpeg);
                 bitmap.recycle();
                 byte[] data = jpeg.toByteArray();
-                if (!seen.add(Arrays.toString(MessageDigest.getInstance("SHA-1").digest(data)))) continue;
+                if (!seen.add(Arrays.toString(MessageDigest.getInstance("SHA-256").digest(data)))) continue;
                 // Small files are dark or flat frames; middling ones are kept in case nothing better turns up.
                 if (data.length > 45000) made.add(write(new File(folder, ".new" + attempts + ".jpg"), data));
                 else if (data.length > 12000) fallback.add(write(new File(folder, ".fb" + attempts + ".jpg"), data));

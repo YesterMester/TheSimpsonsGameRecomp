@@ -15,6 +15,8 @@
 #include "spawn_sources.h"
 #include "source_state.h"
 #include "assets.h"
+#include "asset_query.h"
+#include <set>
 #include "resource_id.h"
 #include "modkit_text.h"
 #include "modkit_models.h"
@@ -377,23 +379,35 @@ Json GameCall(std::string_view name, const Json& args) {
     Json result = {{"ready", snapshot->ready}, {"files", snapshot->files}, {"total_files", snapshot->total_files},
                    {"categories", snapshot->categories}, {"errors", snapshot->errors}, {"items", Json::array()}, {"total", 0}};
     const auto category = args.value("category", std::string());
-    auto search = args.value("text", std::string());
+    const auto folder = args.value("folder", std::string());
+    const auto type = args.value("native_class", std::string());
+    const auto usage = args.value("usage", std::string());
+    if (usage != "" && usage != "linked" && usage != "unlinked" && usage != "models" && usage != "loose")
+      throw Failure("invalid_argument", "Choose linked, unlinked, models or loose for usage");
+    std::set<std::string> folders, types;
+    const auto search = args.value("text", std::string());
     for (const auto* key : {"offset", "limit"})
       if (args.contains(key) && !args.at(key).is_number_integer())
         throw Failure("invalid_argument", "Asset paging values must be whole numbers");
     const auto offset = args.value("offset", int64_t(0)), limit = args.value("limit", int64_t(80));
     if (offset < 0 || limit < 1 || limit > 200 || search.size() > 160)
       throw Failure("invalid_argument", "Asset queries need an offset, 1 to 200 results, and at most 160 search bytes");
-    const auto lower = [](std::string text) {
-      for (char& c : text) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
-      return text;
-    };
-    search = lower(search);
+    const simpsons::modkit::AssetQuery query(search);
     int64_t total = 0;
     for (const auto& asset : snapshot->assets) {
-      if ((!category.empty() && asset.category != category) ||
-          (!search.empty() &&
-           lower(asset.name + " " + asset.native_name + " " + asset.source).find(search) == std::string::npos) ||
+      bool in_folder = folder.empty();
+      auto observe = [&](const std::string& path) {
+        const auto root = query.Folder(path);
+        if (!root.empty()) folders.emplace(root);
+        if (root == folder) in_folder = true;
+      };
+      if (!asset.native_class.empty()) types.insert(asset.native_class);
+      for (const auto& location : asset.locations) observe(location.stream);
+      for (const auto id : asset.objects)
+        if (id < snapshot->objects.size()) observe(snapshot->objects[id].stream);
+      if (!in_folder || (!type.empty() && asset.native_class != type) ||
+          !query.Category(asset, category) || !query.Usage(asset, usage) ||
+          (!query.Empty() && !query.Matches(query.IndexText(*snapshot, asset))) ||
           (!resource_id.empty() &&
            std::none_of(asset.locations.begin(), asset.locations.end(),
                         [&](const auto& location) { return location.resource_id == resource_id; })))
@@ -415,6 +429,8 @@ Json GameCall(std::string_view name, const Json& args) {
       ++total;
     }
     result["total"] = total;
+    result["folders"] = folders;
+    result["native_classes"] = types;
     return result;
   }
   if (name == "assets.templates") {

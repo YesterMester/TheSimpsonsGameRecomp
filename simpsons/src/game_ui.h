@@ -42,6 +42,8 @@ Screen Current();
 bool IsOpen();
 // A short message at the top of the screen.
 void Notify(std::string text);
+// Whether a message is showing (any thread).
+bool Notifying();
 // The achievements can be looked at: a save is loaded.
 bool InGame();
 // The front end's state (0x82D08C98) while a level runs. It is 9 once a save

@@ -377,9 +377,9 @@ static int config_input(AVFilterLink *inlink)
         else if (mi_ctx->me_mode == ME_MODE_BILAT)
             me_ctx->get_cost = &get_sbad_ob;
 
-        mi_ctx->pixel_mvs = av_mallocz_array(width * height, sizeof(PixelMVS));
-        mi_ctx->pixel_weights = av_mallocz_array(width * height, sizeof(PixelWeights));
-        mi_ctx->pixel_refs = av_mallocz_array(width * height, sizeof(PixelRefs));
+        mi_ctx->pixel_mvs = av_mallocz_array((size_t)width * height, sizeof(PixelMVS));
+        mi_ctx->pixel_weights = av_mallocz_array((size_t)width * height, sizeof(PixelWeights));
+        mi_ctx->pixel_refs = av_mallocz_array((size_t)width * height, sizeof(PixelRefs));
         if (!mi_ctx->pixel_mvs || !mi_ctx->pixel_weights || !mi_ctx->pixel_refs)
             return AVERROR(ENOMEM);
 

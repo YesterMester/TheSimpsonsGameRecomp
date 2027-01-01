@@ -24,6 +24,7 @@ final class LauncherModel: ObservableObject {
     @Published var presentLetterbox: Bool = true
 
     // Graphics & 2K/4K Performance
+    @Published var renderer: String = "native"
     @Published var resolutionScale: String = "1"
     @Published var swapPostEffect: String = "fxaa"
     @Published var presentEffect: String = "bilinear"
@@ -141,6 +142,7 @@ final class LauncherModel: ObservableObject {
             case "visual_style": visualStyle = val
             case "vsync": vsync = (val == "true")
             case "present_letterbox": presentLetterbox = (val == "true")
+            case "render_target_path_vulkan": renderer = ["fsi", "experimental"].contains(val) ? val : "native"
             case "resolution_scale", "draw_resolution_scale_x": resolutionScale = val
             case "swap_post_effect": swapPostEffect = val
             case "present_effect": presentEffect = val
@@ -191,7 +193,7 @@ final class LauncherModel: ObservableObject {
             ("vulkan_allow_present_mode_immediate", allowTearing),
             ("vulkan_allow_present_mode_fifo_relaxed", allowTearing),
             ("present_letterbox", presentLetterbox ? "true" : "false"),
-            ("render_target_path_vulkan", "\"native\""),
+            ("render_target_path_vulkan", "\"\(renderer)\""),
             ("resolution_scale", resolutionScale),
             ("draw_resolution_scale_x", resolutionScale),
             ("draw_resolution_scale_y", resolutionScale),
@@ -304,7 +306,7 @@ final class LauncherModel: ObservableObject {
         vsync = true; presentLetterbox = true
         resolutionScale = "1"; swapPostEffect = "fxaa"; presentEffect = "bilinear"
         casSharpness = 0.0; fsrSharpnessReduction = 0.2; anisotropicOverride = "-1"
-        native2xMsaa = true; nativeGpuCalls = true; nativeResolveBufferMb = "256"
+        renderer = "native"; native2xMsaa = true; nativeGpuCalls = true; nativeResolveBufferMb = "256"
         characterTessellation = "off"; inkOutlines = "original"; inkOutlineStrength = 1.0
         eyeShading = "clean"; colorSaturation = 1.0; colorVibrance = 0.0
         colorContrast = 1.0; colorBrightness = 0.0
@@ -588,6 +590,9 @@ struct LauncherView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)
+                if let credits = URL(string: "https://github.com/YesterMester/TheSimpsonsGameRecomp#credits") {
+                    Link("Credits", destination: credits)
+                }
                 Button("Data Folder") {
                     model.openAppSupportFolder()
                 }
@@ -869,10 +874,10 @@ struct AdvancedSettingsView: View {
                             .frame(width: 210)
                             .onChange(of: model.menuFrameRate) { model.saveConfig() }
                         }
-                        SettingRow("Aspect Ratio", subtitle: "Auto fits your monitor edge-to-edge") {
+                        SettingRow("Aspect Ratio", subtitle: "Auto keeps the shape the game drew") {
                             Picker("", selection: $model.aspectRatio) {
-                                Text("Auto (Fit Monitor)").tag("auto")
-                                Text("Fit to Screen (Stretch)").tag("fill")
+                                Text("Auto").tag("auto")
+                                Text("Stretch to Screen").tag("fill")
                                 Text("16:9 (Widescreen)").tag("16:9")
                                 Text("16:10 (MacBook)").tag("16:10")
                                 Text("21:9 (Ultrawide)").tag("21:9")
@@ -913,6 +918,18 @@ struct AdvancedSettingsView: View {
                 // Graphics & 2K/4K Performance
                 GroupBox {
                     VStack(spacing: 8) {
+                        SettingRow("Renderer", subtitle: model.renderer == "experimental"
+                                   ? "Shadows, particles and the HUD may differ. Anti-aliasing and colour settings don't apply"
+                                   : nil) {
+                            Picker("", selection: $model.renderer) {
+                                Text("Native (Recommended)").tag("native")
+                                Text("Legacy (Xbox EDRAM)").tag("fsi")
+                                Text("Experimental (matas234)").tag("experimental")
+                            }
+                            .labelsHidden()
+                            .frame(width: 210)
+                            .onChange(of: model.renderer) { model.saveConfig() }
+                        }
                         SettingRow("Internal Render Scale") {
                             Picker("", selection: $model.resolutionScale) {
                                 Text("1x (1280×720)").tag("1")

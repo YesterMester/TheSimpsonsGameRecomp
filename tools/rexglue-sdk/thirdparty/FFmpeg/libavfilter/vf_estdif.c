@@ -286,7 +286,7 @@ static void interpolate_##ss(ESTDIFContext *s, uint8_t *ddst,                  \
                                                                                \
         sD[i + rslope]  =     sum;                                             \
         sD[i + rslope] += f * cost_##ss(prev_line,  next_line,  end, x, i);    \
-        sD[i + rslope] += h * abs(i);                                          \
+        sD[i + rslope] += (atype)h * abs(i);                                    \
                                                                                \
         dmin = FFMIN(sD[i + rslope], dmin);                                    \
     }                                                                          \
@@ -302,7 +302,7 @@ static void interpolate_##ss(ESTDIFContext *s, uint8_t *ddst,                  \
                                                                                \
         sd[i + rslope]  =     sum;                                             \
         sd[i + rslope] += f * cost_##ss(prev_line, next_line, end, x, k + i);  \
-        sd[i + rslope] += h * abs(k + i);                                      \
+        sd[i + rslope] += (atype)h * abs(k + i);                                \
                                                                                \
         dmin = FFMIN(sd[i + rslope], dmin);                                    \
     }                                                                          \

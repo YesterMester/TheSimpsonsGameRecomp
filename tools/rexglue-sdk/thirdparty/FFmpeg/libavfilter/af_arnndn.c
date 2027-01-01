@@ -248,7 +248,7 @@ static int rnnoise_model_from_file(FILE *f, RNNModel **rnn)
         return AVERROR(ENOMEM); \
     } \
     name = values; \
-    for (int i = 0; i < (len); i++) { \
+    for (size_t i = 0; i < (len); i++) { \
         if (fscanf(f, "%d", &in) != 1) { \
             rnnoise_model_free(ret); \
             return AVERROR(EINVAL); \
@@ -258,7 +258,7 @@ static int rnnoise_model_from_file(FILE *f, RNNModel **rnn)
     } while (0)
 
 #define INPUT_ARRAY3(name, len0, len1, len2) do { \
-    float *values = av_calloc(FFALIGN((len0), 4) * FFALIGN((len1), 4) * (len2), sizeof(float)); \
+    float *values = av_calloc((size_t)FFALIGN((len0), 4) * FFALIGN((len1), 4) * (len2), sizeof(float)); \
     if (!values) { \
         rnnoise_model_free(ret); \
         return AVERROR(ENOMEM); \
@@ -291,7 +291,7 @@ static int rnnoise_model_from_file(FILE *f, RNNModel **rnn)
     ret->name ## _size = name->nb_neurons; \
     INPUT_ACTIVATION(name->activation); \
     NEW_LINE(); \
-    INPUT_ARRAY(name->input_weights, name->nb_inputs * name->nb_neurons); \
+    INPUT_ARRAY(name->input_weights, (size_t)name->nb_inputs * name->nb_neurons); \
     NEW_LINE(); \
     INPUT_ARRAY(name->bias, name->nb_neurons); \
     NEW_LINE(); \
@@ -307,7 +307,7 @@ static int rnnoise_model_from_file(FILE *f, RNNModel **rnn)
     NEW_LINE(); \
     INPUT_ARRAY3(name->recurrent_weights, name->nb_neurons, name->nb_neurons, 3); \
     NEW_LINE(); \
-    INPUT_ARRAY(name->bias, name->nb_neurons * 3); \
+    INPUT_ARRAY(name->bias, (size_t)name->nb_neurons * 3); \
     NEW_LINE(); \
     } while (0)
 

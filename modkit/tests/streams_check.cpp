@@ -1,4 +1,6 @@
 #include "assets.h"
+#include "asset_query.h"
+#include "asset_names.h"
 #include "streams.h"
 
 #include <algorithm>
@@ -352,6 +354,41 @@ int main() {
     Require(
         snapshot->ready && snapshot->errors.empty() && !snapshot->FindNative(native_id),
         "One GUID naming distinct source assets remains ambiguous instead of mislabelling a model");
+    AssetSnapshot library;
+    Asset person;
+    person.id = "asset:123";
+    person.name = "Professor Frink";
+    person.category = "Characters";
+    person.native_name = "frink_lab.rws";
+    person.native_class = "MetaModel";
+    person.locations.push_back({"gamehub/springfield.str", 0, 0, 0, true, std::string(native_id)});
+    person.objects = {0, 900};
+    library.objects.push_back({"123456abcde", "", "", "bigsuperhappy/main.str"});
+    const auto words = AssetQuery::IndexText(library, person);
+    Require(AssetQuery("frink-LAB  GAMEHUB\\springfield MetaModel").Matches(words) &&
+            AssetQuery("professor asset:123 BigSuperHappy abcde").Matches(words) &&
+            AssetQuery(native_id).Matches(words), "Asset search combines names, types, paths and IDs");
+    Require(!AssetQuery("Frink Bart").Matches(words) && AssetQuery(" / . ").Empty(),
+            "All words must match and separators alone are an empty search");
+    Require(AssetQuery::Category(person, "Characters") &&
+            AssetQuery::Category(person, "Objects and characters") &&
+            !AssetQuery::Category(person, "Audio"), "Old model filters remain usable");
+    Require(ClipGroup("run_start") == 1 && ClipGroup("idle_frink") == 2 &&
+            ClipGroup("airstate_fall") == 3 && ClipGroup("jump_attack") == 4 &&
+            ClipGroup("hurt_back") == 5 && ClipGroup("runway") == 6, "Clip groups use whole words");
+    Require(ModelPartName("lodmodel1.rws", "export\\frink_lab\\lodmodel1.rws.XEN") == "frink lab (LOD 1)" &&
+            ModelPartName("frink.rws", "export/frink.rws").empty(), "Generic mesh labels use their owner");
+    Require(ModelPartName("lod3_model.dff", "chars/agnes_skinner/bound/export/lod3_model.dff.XEN") ==
+                "agnes skinner (LOD 3)" &&
+            ModelPartName("geo_model.dff", "props/bagpipe/bound/export/geo_model.dff") ==
+                "bagpipe (geometry)", "Generic models retain character, prop and detail level");
+    Require(ModelPartName("zone00.meta.xml", "tree_hugger/zone00/opt/zone00.meta.xml") ==
+                "tree hugger zone00" &&
+            ModelPartName("opt_model1.rws", "bigsuper/zone01/opt/export/opt_mm1/opt_model1.rws") ==
+                "bigsuper zone01 (optimized mesh 1)", "Optimized exports retain episode and zone");
+    Require(FriendlyAssetName("80b_krustyburgerposter2.meta.xml", false) == "Krustyburgerposter2" &&
+            FriendlyAssetName("krusty_geo.meta.xml") == "Krusty the Clown",
+            "A prop mentioning a character keeps its own name and variant");
     fs::remove_all(root);
     std::cout << checks << " stream and asset checks passed\n";
     return 0;

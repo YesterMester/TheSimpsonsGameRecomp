@@ -202,7 +202,7 @@ void BM_UIOVecSource(benchmark::State& state) {
       static_cast<double>(zsize) / std::max<size_t>(1, contents.size());
   state.SetLabel(StrFormat("%s (%.2f %%)", kTestDataFiles[file_index].label,
                            100.0 * compression_ratio));
-  VLOG(0) << StrFormat("compression for %s: %d -> %d bytes",
+  VLOG(0) << StrFormat("compression for %s: %zu -> %zu bytes",
                        kTestDataFiles[file_index].label, contents.size(),
                        zsize);
 
@@ -314,7 +314,7 @@ void BM_ZFlat(benchmark::State& state) {
       static_cast<double>(zsize) / std::max<size_t>(1, contents.size());
   state.SetLabel(StrFormat("%s (%.2f %%)", kTestDataFiles[file_index].label,
                            100.0 * compression_ratio));
-  VLOG(0) << StrFormat("compression for %s: %d -> %d bytes",
+  VLOG(0) << StrFormat("compression for %s: %zu -> %zu bytes",
                        kTestDataFiles[file_index].label, contents.size(),
                        zsize);
   delete[] dst;
@@ -389,7 +389,7 @@ void BM_ZFlatIncreasingTableSize(benchmark::State& state) {
   for (char* dst_item : dst) {
     delete[] dst_item;
   }
-  state.SetLabel(StrFormat("%d tables", contents.size()));
+  state.SetLabel(StrFormat("%zu tables", contents.size()));
 }
 BENCHMARK(BM_ZFlatIncreasingTableSize)->DenseRange(1, 2);
 

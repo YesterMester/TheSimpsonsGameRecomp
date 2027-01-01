@@ -12,6 +12,17 @@
 
 #include <atomic>
 
+namespace rex::graphics {
+namespace {
+// Only the command processor's thread counts, several times per draw. A plain
+// add avoids a locked instruction each time; other threads still read whole
+// totals.
+inline void Count(std::atomic<uint64_t>& total, uint64_t amount = 1) {
+  total.store(total.load(std::memory_order_relaxed) + amount, std::memory_order_relaxed);
+}
+}  // namespace
+}  // namespace rex::graphics
+
 namespace rex::graphics::native_gpu_calls {
 namespace {
 std::atomic<bool> enabled{false};
@@ -56,8 +67,8 @@ std::atomic<uint64_t> calls{0}, registers{0};
 }
 
 void RecordCall(uint32_t register_count) {
-  calls.fetch_add(1, std::memory_order_relaxed);
-  registers.fetch_add(register_count, std::memory_order_relaxed);
+  Count(calls);
+  Count(registers, register_count);
 }
 uint64_t CallCount() {
   return calls.load(std::memory_order_relaxed);
@@ -76,7 +87,7 @@ namespace {
 std::atomic<uint64_t> calls{0};
 }
 void RecordCall() {
-  calls.fetch_add(1, std::memory_order_relaxed);
+  Count(calls);
 }
 uint64_t CallCount() {
   return calls.load(std::memory_order_relaxed);
@@ -91,10 +102,10 @@ namespace {
 std::atomic<uint64_t> shaders{0}, invalidations{0};
 }
 void RecordShader() {
-  shaders.fetch_add(1, std::memory_order_relaxed);
+  Count(shaders);
 }
 void RecordInvalidation() {
-  invalidations.fetch_add(1, std::memory_order_relaxed);
+  Count(invalidations);
 }
 uint64_t ShaderCount() {
   return shaders.load(std::memory_order_relaxed);
@@ -113,10 +124,10 @@ namespace {
 std::atomic<uint64_t> masks{0}, states{0}, skipped{0};
 }
 void RecordMask() {
-  masks.fetch_add(1, std::memory_order_relaxed);
+  Count(masks);
 }
 void RecordState(bool applied) {
-  (applied ? states : skipped).fetch_add(1, std::memory_order_relaxed);
+  Count(applied ? states : skipped);
 }
 uint64_t MaskCount() {
   return masks.load(std::memory_order_relaxed);
@@ -139,8 +150,8 @@ namespace {
 std::atomic<uint64_t> calls{0}, writes{0};
 }
 void RecordCall(uint32_t count) {
-  calls.fetch_add(1, std::memory_order_relaxed);
-  writes.fetch_add(count, std::memory_order_relaxed);
+  Count(calls);
+  Count(writes, count);
 }
 uint64_t CallCount() {
   return calls.load(std::memory_order_relaxed);
@@ -159,10 +170,10 @@ namespace {
 std::atomic<uint64_t> coherency{0}, events{0};
 }
 void RecordCoherency() {
-  coherency.fetch_add(1, std::memory_order_relaxed);
+  Count(coherency);
 }
 void RecordEvent() {
-  events.fetch_add(1, std::memory_order_relaxed);
+  Count(events);
 }
 uint64_t CoherencyCount() {
   return coherency.load(std::memory_order_relaxed);
@@ -182,12 +193,12 @@ std::atomic<uint64_t> calls{0}, words{0}, typed_calls{0};
 std::atomic<uint64_t> buffer_calls{0}, buffer_words{0};
 }
 void RecordCall(uint32_t count) {
-  calls.fetch_add(1, std::memory_order_relaxed);
-  words.fetch_add(count, std::memory_order_relaxed);
+  Count(calls);
+  Count(words, count);
 }
 void RecordTypedCall(uint32_t count) {
   RecordCall(count);
-  typed_calls.fetch_add(1, std::memory_order_relaxed);
+  Count(typed_calls);
 }
 uint64_t TypedCallCount() {
   return typed_calls.load(std::memory_order_relaxed);
@@ -199,8 +210,8 @@ uint64_t WordCount() {
   return words.load(std::memory_order_relaxed);
 }
 void RecordBufferCall(uint32_t count) {
-  buffer_calls.fetch_add(1, std::memory_order_relaxed);
-  buffer_words.fetch_add(count, std::memory_order_relaxed);
+  Count(buffer_calls);
+  Count(buffer_words, count);
 }
 uint64_t BufferCallCount() {
   return buffer_calls.load(std::memory_order_relaxed);
@@ -222,10 +233,10 @@ namespace {
 std::atomic<uint64_t> calls{0}, skipped{0};
 }
 void RecordCall() {
-  calls.fetch_add(1, std::memory_order_relaxed);
+  Count(calls);
 }
 void RecordSkip() {
-  skipped.fetch_add(1, std::memory_order_relaxed);
+  Count(skipped);
 }
 uint64_t CallCount() {
   return calls.load(std::memory_order_relaxed);
@@ -244,10 +255,10 @@ namespace {
 std::atomic<uint64_t> calls{0}, skipped{0};
 }
 void RecordCall() {
-  calls.fetch_add(1, std::memory_order_relaxed);
+  Count(calls);
 }
 void RecordSkip() {
-  skipped.fetch_add(1, std::memory_order_relaxed);
+  Count(skipped);
 }
 uint64_t CallCount() {
   return calls.load(std::memory_order_relaxed);

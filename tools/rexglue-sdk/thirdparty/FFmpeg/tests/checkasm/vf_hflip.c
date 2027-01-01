@@ -62,7 +62,7 @@ static void check_hflip(int step, const char * report_name){
         for (i = 1; i < w; i++) {
             call_ref(src + (w - 1) * step, dst_ref, i);
             call_new(src + (w - 1) * step, dst_new, i);
-            if (memcmp(dst_ref, dst_new, i * step))
+            if (memcmp(dst_ref, dst_new, (size_t)i * step))
                 fail();
         }
         bench_new(src + (w - 1) * step, dst_new, w);

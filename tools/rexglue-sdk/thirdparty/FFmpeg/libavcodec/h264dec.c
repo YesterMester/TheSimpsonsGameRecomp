@@ -238,7 +238,7 @@ int ff_h264_slice_context_init(H264Context *h, H264SliceContext *sl)
     if (sl != h->slice_ctx) {
         memset(er, 0, sizeof(*er));
     } else if (CONFIG_ERROR_RESILIENCE) {
-        const int er_size = h->mb_height * h->mb_stride * (4*sizeof(int) + 1);
+        const size_t er_size = (size_t)h->mb_height * h->mb_stride * (4 * sizeof(int) + 1);
 
         /* init ER */
         er->avctx          = h->avctx;

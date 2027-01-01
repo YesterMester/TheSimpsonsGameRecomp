@@ -730,7 +730,7 @@ static int config_input(AVFilterLink *inlink)
         dnch->fft_data = av_calloc(s->fft_length2 + 1, sizeof(*dnch->fft_data));
         dnch->fft  = av_fft_init(av_log2(s->fft_length2), 0);
         dnch->ifft = av_fft_init(av_log2(s->fft_length2), 1);
-        dnch->spread_function = av_calloc(s->number_of_bands * s->number_of_bands,
+        dnch->spread_function = av_calloc((size_t)s->number_of_bands * s->number_of_bands,
                                           sizeof(*dnch->spread_function));
 
         if (!dnch->amt ||

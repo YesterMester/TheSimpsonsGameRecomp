@@ -654,6 +654,28 @@ void VulkanTextureCache::RequestTextures(uint32_t used_texture_mask) {
   }
 }
 
+bool VulkanTextureCache::GetActiveTexture2D(uint32_t fetch_constant_index,
+                                            ActiveTexture2D& out) const {
+  const TextureBinding* binding = GetValidTextureBinding(fetch_constant_index);
+  if (!binding || !binding->texture ||
+      binding->key.dimension != xenos::DataDimension::k2DOrStacked ||
+      binding->key.GetDepthOrArraySize() != 1) {
+    return false;
+  }
+  const VkImageView view = vulkan_texture_bindings_[fetch_constant_index].image_view_unsigned;
+  if (view == VK_NULL_HANDLE) {
+    return false;
+  }
+  out.image = static_cast<const VulkanTexture*>(binding->texture)->image();
+  out.view = view;
+  out.width = binding->key.GetWidth();
+  out.height = binding->key.GetHeight();
+  out.format = binding->key.format;
+  out.host_swizzle = binding->host_swizzle;
+  out.scaled_resolve = binding->key.scaled_resolve != 0;
+  return true;
+}
+
 VkImageView VulkanTextureCache::GetActiveBindingOrNullImageView(uint32_t fetch_constant_index,
                                                                 xenos::FetchOpDimension dimension,
                                                                 bool is_signed) {

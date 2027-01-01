@@ -1,5 +1,6 @@
 #include "simpsons_init.h"
 #include "native_gpu_calls.h"
+#include "native_gpu_recorded.h"
 #include "guest_memory_fixture.h"
 
 #include <array>
@@ -15,9 +16,25 @@ using simpsons::LoadGuestU32;
 using simpsons::StoreGuestU32;
 namespace direct = rex::graphics::native_gpu_direct;
 namespace port = simpsons::native_gpu_calls;
+
+namespace {
+bool state_ranges_enabled;
+uint32_t packet_capabilities;
+}
+
+bool port::StateRangesEnabled() {
+  return state_ranges_enabled;
+}
+
+bool port::DirectPacketEnabled(uint32_t capability) {
+  return (packet_capabilities & capability) == capability;
+}
+
 namespace {
 constexpr std::array<std::pair<uint32_t, uint32_t>, 1> state_headers = {
     std::pair{0x2102u, 0xC0007304u}};
+constexpr std::array<std::pair<uint32_t, uint32_t>, 1> scissor_headers = {
+    std::pair{0x00022080u, 0xC002F200u}};
 constexpr uint32_t kSize = 1024 * 1024, kDevice = 0x1000, kRecorded = 0x20000;
 constexpr uint32_t kRecordedAlias = 0xA0020000;
 std::unique_ptr<GuestMemoryFixture> original, native;
@@ -33,6 +50,7 @@ constexpr std::array<std::pair<uint32_t, uint32_t>, 8> headers = {
     {0xC0023601, 0xC0026A03}};
 uint64_t cases = 0, lowered = 0, rejected = 0;
 uint64_t recorded_cases = 0, recorded_headers = 0, view_edge_headers = 0;
+uint64_t scissor_cases = 0;
 void Require(bool ok, const char* why) {
   if (!ok)
     throw std::runtime_error(why);
@@ -177,44 +195,55 @@ void Check(uint32_t store, uint32_t destination, uint32_t legacy, uint32_t conve
       simpsons::GuestToHost(native->data(), destination)[int64_t(i) - 16] = uint8_t(i * 37);
     }
   PPCContext expected{};
-  expected.r31.u64 = 0xFFFF000000000000ull | device;
+  (expected.*device_registers[store]).u64 = 0xFFFF000000000000ull | device;
   (expected.*header_registers[store]).u64 = 0xEEEEFFFF00000000ull | legacy;
+  expected.r1.u32 = 0x8000;
+  if (probe == 40)
+    expected.r1.u32 = destination;
+  if (probe == 41)
+    expected.r1.u32 = 0xC0040000;
   expected.xer.ca = 1;
   expected.cr0.compare<int32_t>(-5, 7, expected.xer);
   auto actual = expected;
   reference_stores[store](expected, original->data(), destination);
   port::direct_draw_headers_enabled = probe != 6;
-  port::direct_state_headers_enabled = probe != 6;
+  const bool scissor = store_kinds[store] == StoreKind::kScissor;
+  port::direct_state_headers_enabled = !scissor && probe != 6;
+  state_ranges_enabled = scissor && probe != 6;
   patched_stores[store](actual, native->data(), destination);
   const bool accept = probe == 0 || (recorded && ((probe >= 13 && probe <= 17) || probe == 38));
   const uint32_t wanted = accept ? converted : legacy;
   Require(LoadGuestU32(native->data(), destination) == wanted,
-          "Draw store lowered an unsafe span or left a valid live/recorded draw unchanged");
+          "Header store lowered an unsafe span or left a valid live/recorded packet unchanged");
   Require(!std::memcmp(&expected, &actual, sizeof(actual)),
-          "Draw header store changed the complete CPU context");
+          "Header store changed the CPU context");
   StoreGuestU32(native->data(), destination, legacy);
   Require(!std::memcmp(original->data(), native->data(), kSize),
-          "Draw header changed another word, metadata or padding");
+          "Header store changed another word, metadata or padding");
   if (destination >= kSize)
     Require(!std::memcmp(simpsons::GuestToHost(original->data(), destination) - 16,
                          simpsons::GuestToHost(native->data(), destination) - 16, 64),
-            "Aliased draw header changed another word");
+            "Aliased header store changed another word");
   if (recorded && record == kRecordedAlias)
     Require(!std::memcmp(simpsons::GuestToHost(original->data(), record),
                          simpsons::GuestToHost(native->data(), record), 184),
-            "Aliased recorded object changed during a draw header store");
+            "Header store changed the aliased recorded object");
   ++cases;
   lowered += accept;
   rejected += !accept;
   recorded_cases += recorded;
   recorded_headers += recorded && accept;
   view_edge_headers += recorded && accept && probe == 38;
+  scissor_cases += scissor;
 }
 void ConsumerChecks() {
   port::direct_state_headers_enabled = true;
   for (uint32_t header : {0u, UINT32_MAX, 0x12102u, 0x80002102u, 0xC0002102u})
     Require(port::DirectRingStateHeader(native->data(), kDevice, 0x40000, header) == header,
             "An unsupported scalar state layout was lowered");
+  auto [legacy_scissor, scissor] = scissor_headers.front();
+  Require(port::RecordedLogicalHeader(scissor) == legacy_scissor,
+          "Recorded scissor layout changed");
   Require(!port::OwnsDirectRingSpan(native->data(), kDevice, 0x40000, UINT32_MAX),
           "A wrapping command byte count was accepted");
   for (auto [legacy, native_header] : headers) {
@@ -254,10 +283,134 @@ void ConsumerChecks() {
           port::DirectRingDrawHeader(native->data(), kDevice, 0xFFFFFFFC, 0xC0032201) == 0xC0032201,
       "Invalid backing or address overflow was lowered");
 }
+
+void InlineCommandChecks() {
+  namespace constants = rex::graphics::native_gpu_constants;
+  namespace indirect = rex::graphics::native_gpu_indirect;
+  namespace program = rex::graphics::native_gpu_program;
+  namespace state = rex::graphics::native_gpu_state;
+  constexpr uint32_t ring = 0xC0040000, ring_alias = 0xA0040000, stack = 0x8000;
+  constexpr uint32_t source = 0x9000, list = 0xA000, original_cursor = ring - 64;
+  auto* base = native->data();
+  std::memcpy(base, pristine.data(), kSize);
+  StoreGuestU32(base, kDevice + 48, original_cursor);
+  StoreGuestU32(base, kDevice + 52, ring + 4096);
+  StoreGuestU32(base, kDevice + 10940, 0);
+  StoreGuestU32(base, kDevice + 13216, 0);
+  StoreGuestU32(base, kDevice + 13492, 0);
+  auto write = [&](std::span<const uint32_t> words) {
+    for (size_t i = 0; i < words.size(); ++i)
+      StoreGuestU32(base, ring + uint32_t(4 * i), words[i]);
+  };
+  auto expect = [&](std::span<const uint32_t> words, const char* reason) {
+    for (size_t i = 0; i < words.size(); ++i)
+      Require(LoadGuestU32(base, ring + uint32_t(4 * i)) == words[i], reason);
+    Require(LoadGuestU32(base, kDevice + 48) == original_cursor,
+            "Inline commands changed the publication cursor");
+  };
+
+  constexpr uint32_t target = 0x00012180;
+  state_ranges_enabled = false;
+  Require(port::DirectClearTargetHeader(base, kDevice, ring, target, stack, 192) == target,
+          "Clear target ignored the runtime capability");
+  state_ranges_enabled = true;
+  Require(port::DirectClearTargetHeader(base, kDevice, ring, target, stack, 192) == 0xC001F300 &&
+              port::DirectClearTargetHeader(base, kDevice, ring, target, ring_alias, 192) == target,
+          "Clear target failed to preserve its exact allocation and alias rules");
+
+  constexpr std::array clear_setup = {0x00022100u, 1u, 2u, 3u, 0x2293u, 4u, 0x00022204u,
+                                      5u, 6u, 7u, 0x2312u, 8u, 0x200Du, 9u};
+  auto expected_clear = clear_setup;
+  for (size_t i : {0, 4, 6, 10, 12})
+    Require(state::EncodeHeader(clear_setup[i] & 0x7FFF, (clear_setup[i] >> 16) + 1,
+                                expected_clear[i]), "Unexpected clear state range");
+  write(clear_setup);
+  port::LowerClearSetupState(base, kDevice, ring, stack, 192);
+  expect(expected_clear, "Clear setup changed layout or payload");
+  auto malformed = clear_setup;
+  malformed[12] ^= 1;
+  write(malformed);
+  port::LowerClearSetupState(base, kDevice, ring, stack, 192);
+  expect(malformed, "A malformed clear setup was partly lowered");
+  write(clear_setup);
+  StoreGuestU32(base, kDevice + 52, ring + 52);
+  port::LowerClearSetupState(base, kDevice, ring, stack, 192);
+  expect(clear_setup, "Clear setup exceeded the reserved span");
+  StoreGuestU32(base, kDevice + 52, ring + 4096);
+
+  for (uint32_t stage : {0u, 1u}) {
+    uint32_t start = stage ? 0 : 2, words = stage ? 9 : 27;
+    std::array<uint32_t, 32> original_shader{};
+    original_shader[0] = 0xC0003B00;
+    original_shader[1] = 0x300;
+    original_shader[start] = 0xC0002B00 | ((words + 1) << 16);
+    original_shader[start + 1] = stage;
+    original_shader[start + 2] = words;
+    for (uint32_t i = 0; i < words; ++i)
+      original_shader[start + 3 + i] = 0x842AA300 + i;
+    auto expected_shader = original_shader;
+    if (!stage)
+      expected_shader[0] = program::kInvalidateHeader;
+    Require(program::EncodeShaderHeader(words, expected_shader[start]), "Invalid shader fixture");
+    write(original_shader);
+    packet_capabilities = 0;
+    port::LowerClearShader(base, kDevice, ring + 4 * start, source, stage, stack);
+    expect(original_shader, "Clear shader ignored the runtime capability");
+    packet_capabilities = program::kCapability;
+    port::LowerClearShader(base, kDevice, ring + 4 * start, ring_alias, stage, stack);
+    expect(original_shader, "Clear shader overwrote its aliased source");
+    port::LowerClearShader(base, kDevice, ring + 4 * start, source, stage, stack);
+    expect(expected_shader, "Clear shader changed executable words or did not lower");
+    auto invalid_shader = original_shader;
+    invalid_shader[1] ^= 1;
+    write(invalid_shader);
+    port::LowerClearShader(base, kDevice, ring + 4 * start, source, stage, stack);
+    expect(invalid_shader, "Clear shader changed a different invalidation or stage layout");
+  }
+
+  constexpr uint32_t buffer_header = 0xC0013F00;
+  for (auto [header, address, count, table, object, cap, expected] :
+       std::array<std::array<uint32_t, 7>, 8>{
+           {{buffer_header, 0x20000, 16, list, kRecorded, indirect::kBufferCapability, indirect::kBufferHeader},
+            {buffer_header, 0x20000, 16, list, kRecorded, 0, buffer_header},
+            {buffer_header | 1, 0x20000, 16, list, kRecorded, indirect::kBufferCapability, buffer_header | 1},
+            {buffer_header, 0x20002, 16, list, kRecorded, indirect::kBufferCapability, buffer_header},
+            {buffer_header, 0x20000, 0, list, kRecorded, indirect::kBufferCapability, buffer_header},
+            {buffer_header, 0x40000, 16, list, kRecorded, indirect::kBufferCapability, buffer_header},
+            {buffer_header, 0x20000, 16, ring_alias - 12, kRecorded, indirect::kBufferCapability, buffer_header},
+            {buffer_header, 0x20000, 16, list, ring_alias, indirect::kBufferCapability, buffer_header}}}) {
+    write(std::array{header, address, count});
+    packet_capabilities = cap;
+    port::LowerRecordedBufferCall(base, kDevice, ring, header, address, count, table, 1, object, stack);
+    expect(std::array{expected, address, count}, "Recorded buffer call changed its operands or bounds");
+  }
+
+  packet_capabilities = rex::graphics::native_gpu_calls::kVerticesCapability;
+  constexpr uint32_t count = 224;
+  for (uint32_t first : {0x4000u, 0x4400u}) {
+    const uint32_t legacy = ((count - 1) << 16) | first;
+    uint32_t encoded;
+    Require(constants::EncodeHeader(first, count, encoded), "Invalid constant fixture");
+    Require(port::DirectConstantHeader(base, kDevice, ring, legacy, first, count, source, stack, 176) == encoded,
+            "Full constant run was not lowered");
+    Require(port::DirectConstantHeader(base, kDevice, ring, legacy, first, count, ring_alias, stack, 176) == legacy,
+            "Constants overwrote their aliased source");
+    StoreGuestU32(base, kDevice + 13216, 1);
+    Require(port::DirectConstantHeader(base, kDevice, ring, legacy, first, count, source, stack, 176) == legacy,
+            "Constants changed the queued command format");
+    StoreGuestU32(base, kDevice + 13216, 0);
+  }
+}
 }  // namespace
 std::span<const std::pair<uint32_t, uint32_t>> HeadersForStore(uint32_t store) {
-  return state_stores[store] ? std::span<const std::pair<uint32_t, uint32_t>>(state_headers)
-                             : std::span<const std::pair<uint32_t, uint32_t>>(headers);
+  switch (store_kinds[store]) {
+    case StoreKind::kVertexOffset:
+      return state_headers;
+    case StoreKind::kScissor:
+      return scissor_headers;
+    default:
+      return headers;
+  }
 }
 
 int main(int argc, char** argv) {
@@ -286,16 +439,24 @@ int main(int argc, char** argv) {
         for (auto [legacy, converted] : HeadersForStore(store))
           for (uint32_t probe : {38u, 39u})
             Check(store, destination, legacy, converted, probe, true);
+    for (uint32_t store = 0; store < patched_stores.size(); ++store)
+      if (store_kinds[store] == StoreKind::kScissor)
+        for (auto [legacy, converted] : scissor_headers) {
+          Check(store, 0x40000, legacy, converted, 40);
+          Check(store, 0xA0040000, legacy, converted, 41, true);
+        }
     ConsumerChecks();
+    InlineCommandChecks();
     char report[512];
     std::snprintf(report, sizeof(report),
                   "{\"passed\":true,\"cases\":%llu,\"lowered_headers\":%llu,\"unchanged_"
                   "rejections\":%llu,\"actual_header_stores\":%zu,\"recorded_cases\":%llu,"
-                  "\"recorded_headers\":%llu,\"view_edge_headers\":%llu}\n",
+                  "\"recorded_headers\":%llu,\"view_edge_headers\":%llu,\"scissor_cases\":%llu,"
+                  "\"inline_commands_passed\":true}\n",
                   (unsigned long long)cases, (unsigned long long)lowered,
                   (unsigned long long)rejected, patched_stores.size(),
                   (unsigned long long)recorded_cases, (unsigned long long)recorded_headers,
-                  (unsigned long long)view_edge_headers);
+                  (unsigned long long)view_edge_headers, (unsigned long long)scissor_cases);
     FILE* out = argc == 2 ? std::fopen(argv[1], "wb") : stdout;
     Require(out, "Cannot open direct ring report");
     std::fputs(report, out);

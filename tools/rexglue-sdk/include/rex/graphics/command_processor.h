@@ -20,9 +20,12 @@
 #include <queue>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <rex/graphics/register_file.h>
+#include <rex/graphics/pipeline/shader/smooth_tessellation.h>
+#include <rex/graphics/temporal_upscale.h>
 #include <rex/graphics/native_gpu_diagnostics.h>
 #include <rex/graphics/native_gpu_calls.h>
 #include <rex/graphics/registers.h>
@@ -84,6 +87,8 @@ class CommandProcessor {
     kNone,
     kFxaa,
     kFxaaExtreme,
+    // SMAA 1x (vulkan/swap_smaa.cpp; Direct3D: swap_post.cpp).
+    kSmaa,
   };
 
   CommandProcessor(GraphicsSystem* graphics_system, system::KernelState* kernel_state);
@@ -197,6 +202,13 @@ class CommandProcessor {
     return gamma_ramp_256_entry_table_;
   }
   const reg::DC_LUT_PWL_DATA* gamma_ramp_pwl_rgb() const { return gamma_ramp_pwl_rgb_[0]; }
+  // The swap applies the PWL ramp to 10-bit frontbuffers and the table to others.
+  static bool UsesPwlGammaRamp(xenos::TextureFormat frontbuffer_format) {
+    return frontbuffer_format == xenos::TextureFormat::k_2_10_10_10 ||
+           frontbuffer_format == xenos::TextureFormat::k_2_10_10_10_AS_16_16_16_16;
+  }
+  // The current ramp as a 1024-entry table (see NativeGuestFrameInfo::gamma_ramp).
+  const uint32_t* EvaluateGammaRamp(xenos::TextureFormat frontbuffer_format);
   virtual void OnGammaRamp256EntryTableValueWritten() {}
   virtual void OnGammaRampPWLValueWritten() {}
 
@@ -267,6 +279,69 @@ class CommandProcessor {
   virtual bool IssueCopy() = 0;
   bool SubmitDrawToBackend(reg::VGT_DRAW_INITIATOR initiator, IndexBufferInfo* indices,
                            const char* source);
+  // Enhancement overrides of the draw's shader constants (draw_constants.cpp):
+  // written through WriteRegister before IssueDraw, with the game's values
+  // kept in `saved`, and written back by RestoreDrawConstants after it.
+  void OverrideDrawConstants(std::vector<std::pair<uint32_t, uint32_t>>& saved);
+  void RestoreDrawConstants(std::vector<std::pair<uint32_t, uint32_t>>& saved);
+
+  // Temporal upscaling (temporal_upscale.h, temporal_frame.cpp).
+  // Whether the renderer can upscale temporally: copy the scene before the
+  // HUD (TemporalCaptureScene) and run FSR 2 at the swap.
+  virtual bool SupportsTemporalUpscaling() const { return false; }
+  // Before each draw: decides whether it's jittered, takes the camera, and
+  // has the scene copied when the game clears depth for the HUD.
+  void TemporalBeforeDraw();
+  // After the swap: the frame's camera becomes the previous one, and the next
+  // frame's jitter is chosen.
+  void TemporalEndFrame(uint32_t frontbuffer_width, uint32_t frontbuffer_height);
+  // The renderer copies the color and depth of the scene's EDRAM ranges
+  // (TemporalFrame::scene_*), before the draw being submitted.
+  virtual void TemporalCaptureScene() {}
+  // The jitter of the draw being submitted in render pixels, if it has one.
+  bool GetTemporalDrawJitter(float jitter_out[2]) const {
+    if (!temporal_.draw_jittered) {
+      return false;
+    }
+    jitter_out[0] = temporal_.jitter[0];
+    jitter_out[1] = temporal_.jitter[1];
+    return true;
+  }
+  struct TemporalFrame {
+    // Whether this frame jitters and captures the scene.
+    bool enabled = false;
+    bool draw_jittered = false;
+    bool scene_started = false;
+    bool scene_captured = false;
+    // The scene's surface (from its first depth-tested draw): EDRAM bases in
+    // tiles, the pitch in guest pixels.
+    uint32_t scene_color_base = 0;
+    bool scene_color_known = false;
+    uint32_t scene_depth_base = 0;
+    xenos::DepthRenderTargetFormat scene_depth_format = xenos::DepthRenderTargetFormat::kD24S8;
+    uint32_t scene_pitch = 0;
+    // The frontbuffer of the last swap, in guest pixels.
+    uint32_t main_width = 0;
+    uint32_t main_height = 0;
+    // The jitter of this frame in render pixels.
+    float jitter[2] = {};
+    int32_t jitter_index = 0;
+    int32_t jitter_phase_count = 8;
+    // The render size of the frame (guest pixels times the resolution scale)
+    // and the output size the renderer upscales to, for the jitter sequence.
+    uint32_t render_width = 0;
+    uint32_t output_width = 0;
+    temporal_upscale::Camera camera;
+    temporal_upscale::Camera previous_camera;
+    // A view-projection seen in one draw, made the camera when a second draw
+    // agrees.
+    double candidate[16] = {};
+    bool candidate_valid = false;
+    // Per vertex shader: whether it computes both the clip and the world
+    // position, and from which constants (FindSmoothTessellationLayout).
+    std::unordered_map<uint64_t, std::pair<bool, SmoothTessellationLayout>> layouts;
+  };
+  TemporalFrame temporal_;
 
   // "Actual" is for the command processor thread, to be read by the
   // implementations.
@@ -342,6 +417,9 @@ class CommandProcessor {
 
   Shader* active_vertex_shader_ = nullptr;
   Shader* active_pixel_shader_ = nullptr;
+  // The game's values of the constants OverrideDrawConstants changed for the
+  // draw being submitted.
+  std::vector<std::pair<uint32_t, uint32_t>> draw_constants_saved_;
 
   bool paused_ = false;
 
@@ -361,6 +439,7 @@ class CommandProcessor {
  private:
   reg::DC_LUT_30_COLOR gamma_ramp_256_entry_table_[256] = {};
   reg::DC_LUT_PWL_DATA gamma_ramp_pwl_rgb_[128][3] = {};
+  uint32_t evaluated_gamma_ramp_[1024] = {};
   uint32_t gamma_ramp_rw_component_ = 0;
 };
 

@@ -2,9 +2,11 @@
 
 #include <rex/cvar.h>
 #include <rex/graphics/d3d11/profile.h>
+#include <rex/graphics/flags.h>
 #include <rex/graphics/util/bytes_equal.h>
 #include <rex/graphics/util/vertex_fetch_bounds.h>
 #include <rex/graphics/util/vertex_index_bounds.h>
+#include <rex/graphics/video_upscale.h>
 #include <rex/logging.h>
 
 #include <algorithm>
@@ -194,9 +196,11 @@ bool GuestDraw::PrepareBindings(const D3D11Shader* shader, bool pixel_stage,
     if (!textures_.BuildShaderBindings(shader->GetTextureBindingsAfterTranslation(),
                                        output.resources, output.swizzles, error))
       return false;
+    // The texture filtering setting, as on the other renderers.
+    const int32_t anisotropic_override = REXCVAR_GET(anisotropic_override);
     for (const auto& binding : shader->GetSamplerBindingsAfterTranslation()) {
-      auto sampler =
-          samplers_.GetOrCreate(BuildGuestSamplerDescription(registers_, binding), error);
+      auto sampler = samplers_.GetOrCreate(
+          BuildGuestSamplerDescription(registers_, binding, anisotropic_override), error);
       if (!sampler)
         return false;
       output.sampler_views.push_back(sampler.Get());
@@ -609,6 +613,7 @@ bool GuestDraw::Submit(D3D11Shader* vertex, D3D11Shader* pixel, std::string& err
                                  true, D3D11_VIEWPORT_BOUNDS_MAX, D3D11_VIEWPORT_BOUNDS_MAX, false,
                                  depth, render_targets_.depth_float24_convert_in_pixel_shader(),
                                  true, pixel && pixel->writes_depth(), viewport);
+  draw_util::ApplyHostDepthOffset(registers_, polygonal, depth, colors, viewport);
   DxbcShaderTranslator::SystemConstants constants = {};
   BuildGuestSystemConstants(constants, registers_, textures_, render_targets_.gamma_as_unorm16(),
                             memexport, polygonal, primitive.line_loop_closing_index,
@@ -621,6 +626,35 @@ bool GuestDraw::Submit(D3D11Shader* vertex, D3D11Shader* pixel, std::string& err
   if (!PrepareBindings(vertex, false, memexport, constants, vertex_bindings, error) ||
       !PrepareBindings(pixel, true, memexport, constants, pixel_bindings, error))
     return false;
+  // Story videos: the luma plane upscaled to the draw's size and bound in its
+  // place (video_upscale.cpp).
+  if (pixel && video_upscale::Enabled() &&
+      pixel->ucode_data_hash() == video_upscale::kVideoPixelShaderHash &&
+      vertex->ucode_data_hash() == video_upscale::kVideoVertexShaderHash) {
+    uint32_t luma_width, luma_height;
+    xenos::TextureFormat luma_format;
+    bool luma_scaled;
+    const auto& bindings = pixel->GetTextureBindingsAfterTranslation();
+    if (textures_.GetActiveTexture2DInfo(video_upscale::kLumaFetchConstant, luma_width,
+                                         luma_height, luma_format, luma_scaled) &&
+        !luma_scaled && luma_format == xenos::TextureFormat::k_8) {
+      for (size_t i = 0; i < bindings.size(); ++i) {
+        if (bindings[i].fetch_constant != video_upscale::kLumaFetchConstant ||
+            bindings[i].is_signed || bindings[i].dimension != xenos::FetchOpDimension::k2D ||
+            i + 1 >= pixel_bindings.resources.size()) {
+          continue;
+        }
+        if (auto* upscaled =
+                video_upscaler_.Upscale(pixel_bindings.resources[i + 1], luma_width, luma_height,
+                                        viewport.xy_extent[0], viewport.xy_extent[1])) {
+          pixel_bindings.resources[i + 1] = upscaled;
+          // The compute passes changed bindings behind the cached draw state.
+          draws_.Invalidate();
+        }
+        break;
+      }
+    }
+  }
   clock.Mark(ProfilePhase::kDrawBindings);
   // Final shader variants see the actual image channel mappings. Preparation
   // and texture conversion precede the native draw's last resource bindings.

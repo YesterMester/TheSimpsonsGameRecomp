@@ -278,7 +278,7 @@ static int encode_plane(FFV1Context *s, uint8_t *src, int w, int h,
     int16_t *sample[3];
     s->run_index = 0;
 
-    memset(s->sample_buffer, 0, ring_size * (w + 6) * sizeof(*s->sample_buffer));
+    memset(s->sample_buffer, 0, (size_t)ring_size * (w + 6) * sizeof(*s->sample_buffer));
 
     for (y = 0; y < h; y++) {
         for (i = 0; i < ring_size; i++)
@@ -883,7 +883,7 @@ FF_ENABLE_DEPRECATION_WARNINGS
                 int maxh = (avctx->height + s->num_v_slices - 1) / s->num_v_slices;
                 if (s->num_h_slices > max_h_slices || s->num_v_slices > max_v_slices)
                     continue;
-                if (maxw * maxh * (int64_t)(s->bits_per_raw_sample+1) * plane_count > 8<<24)
+                if ((int64_t)maxw * maxh * (int64_t)(s->bits_per_raw_sample+1) * plane_count > 8<<24)
                     continue;
                 if (avctx->slices == s->num_h_slices * s->num_v_slices && avctx->slices <= MAX_SLICES || !avctx->slices)
                     goto slices_ok;

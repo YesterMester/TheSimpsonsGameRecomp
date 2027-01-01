@@ -281,13 +281,16 @@ function game.timers.list() end
 ---@param id string
 function game.text.lookup(id) end
 
----Search the game-wide resource library by category, name or a 32-digit native resource_id. Locations include native resource GUIDs when the named header provides one. Indexing is asynchronous; asset identities are not loaded entity templates.
+---Search the game-wide resource library by words in names, IDs, native classes and paths or an exact 32-digit resource_id. Combine category, folder, native_class and usage (linked, unlinked, models, loose). Results include folders and native_classes for filtering. Locations include native resource GUIDs when the named header provides one. Indexing is asynchronous; asset identities are not loaded entity templates.
 ---@param category? string
 ---@param text? string
 ---@param offset? number
 ---@param limit? number
 ---@param resource_id? string
-function game.assets.search(category, text, offset, limit, resource_id) end
+---@param folder? string
+---@param native_class? string
+---@param usage? string
+function game.assets.search(category, text, offset, limit, resource_id, folder, native_class, usage) end
 
 ---List original object definitions using an indexed asset, including native model/character references and source stream paths. Friendly names are available before loading. A supported definition becomes a resident_template after its source is ready; pass that current handle to world.spawn. Geometry references can have several original object variants.
 ---@param asset string

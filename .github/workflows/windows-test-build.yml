@@ -21,7 +21,9 @@ env:
 jobs:
   windows:
     name: Windows x64 test build
-    runs-on: windows-latest
+    # Pinned: windows-latest moves to newer Visual Studio releases, whose C++
+    # library refuses the Clang version the game is built with.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
 
@@ -44,6 +46,7 @@ jobs:
             -DREXSDK_DIR="$env:GITHUB_WORKSPACE/tools/rexglue-sdk" `
             -DREXGLUE_USE_D3D11=ON `
             -DREXGLUE_ENABLE_LTO=ON `
+            -DREXGLUE_ENABLE_TRACY=OFF `
             -DSIMPSONS_X86_MARCH=x86-64-v3 `
             "-DCMAKE_C_FLAGS=-march=x86-64-v3" "-DCMAKE_CXX_FLAGS=-march=x86-64-v3"
 

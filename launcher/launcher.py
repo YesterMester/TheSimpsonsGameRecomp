@@ -1408,7 +1408,10 @@ def browse(path_str, kind="iso"):
     prefixes = tuple(os.path.normcase(os.path.join(str(r) if PLAT == "Windows" and r == r.parent
                                                    else os.path.realpath(r), "")) for r in roots)
     try:
-        folder = os.path.realpath(path_str) if isinstance(path_str, str) else ""
+        # A mapped network drive resolves to its \\server\share path, which is
+        # not below any drive letter: keep the letter the player chose.
+        resolve = os.path.abspath if PLAT == "Windows" else os.path.realpath
+        folder = resolve(path_str) if isinstance(path_str, str) else ""
     except (OSError, ValueError):
         folder = ""
     if not folder or not os.path.normcase(os.path.join(folder, "")).startswith(prefixes):

@@ -11,7 +11,8 @@ Also checks how the example mods are put into the mods folder.
 import importlib.util
 import io
 import json
-from pathlib import Path
+import ntpath
+from pathlib import Path, PureWindowsPath
 import shutil
 import sys
 import tarfile
@@ -395,6 +396,20 @@ class SettingsFile(unittest.TestCase):
                 names = {entry["name"] for entry in app.browse(str(root))["entries"]}
                 self.assertNotIn("link", names)
                 self.assertIn("linked.iso", names)
+
+    def test_mapped_network_drive_opens(self):
+        app = self.app
+        app.PLAT = "Windows"
+        roots = [PureWindowsPath("C:\\Users\\player"), PureWindowsPath("Z:\\")]
+        resolved = lambda path: str(path).replace("Z:", "\\\\server\\games", 1)
+        with mock.patch.object(app.os, "path", ntpath), \
+                mock.patch.object(ntpath, "realpath", side_effect=resolved), \
+                mock.patch.object(app, "browse_roots", return_value=roots), \
+                mock.patch.object(Path, "home", return_value=roots[0]), \
+                mock.patch.object(app, "_browse_folder", side_effect=lambda folder, *_: folder):
+            self.assertEqual(app.browse("Z:\\Discs"), "Z:\\Discs")
+            self.assertEqual(app.browse("Z:\\Discs\\..\\.."), "Z:\\")
+            self.assertEqual(app.browse("\\\\other\\share"), str(roots[0]))
 
     def test_legacy_webengine_respects_flags(self):
         app = self.app

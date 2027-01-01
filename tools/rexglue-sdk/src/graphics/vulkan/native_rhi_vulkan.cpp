@@ -12,10 +12,12 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <rex/graphics/vulkan/command_processor.h>
@@ -1416,6 +1418,8 @@ struct VulkanNativeRhi::Impl final : public nrhi::Device, public nrhi::Cmd {
 
   void EndFrame() {
     CloseRenderPassIfOpen();
+    // If the picture wasn't finished, the normal one is drawn next: nothing set here counts.
+    cp_.InvalidateExternalGraphicsState();
     bound_color_count_ = 0;
     bound_depth_ = nullptr;
   }

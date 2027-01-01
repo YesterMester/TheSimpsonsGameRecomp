@@ -3,6 +3,7 @@
 // names follow the disassembly; the "ucode" comments give its instruction numbers.
 #include "particle_shader.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 

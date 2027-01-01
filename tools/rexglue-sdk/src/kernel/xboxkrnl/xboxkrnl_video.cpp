@@ -57,6 +57,9 @@ constexpr double kDisplayGammaPower = 2.22222233;
 std::atomic<uint32_t> g_mode_override_width{0};
 std::atomic<uint32_t> g_mode_override_height{0};
 
+// The window's own size (window_width, window_height) isn't part of this: the
+// game would take it for the television's shape, and the presenter would stretch
+// its 16:9 picture over a window of another shape.
 uint32_t GetConfiguredVideoModeWidth() {
   if (const uint32_t width = g_mode_override_width.load(std::memory_order_acquire)) {
     if (g_mode_override_height.load(std::memory_order_acquire)) {
@@ -65,15 +68,11 @@ uint32_t GetConfiguredVideoModeWidth() {
   }
   int32_t configured_width = REXCVAR_GET(video_mode_width);
   if (!rex::cvar::HasNonDefaultValue("video_mode_width")) {
-    if (rex::cvar::HasNonDefaultValue("window_width") && REXCVAR_GET(window_width) > 0) {
-      configured_width = REXCVAR_GET(window_width);
-    } else {
-      int32_t preset_width = 0;
-      int32_t preset_height = 0;
-      if (rex::graphics::video_mode_util::TryGetResolutionPresetFromCVar(preset_width,
-                                                                         preset_height)) {
-        configured_width = preset_width;
-      }
+    int32_t preset_width = 0;
+    int32_t preset_height = 0;
+    if (rex::graphics::video_mode_util::TryGetResolutionPresetFromCVar(preset_width,
+                                                                       preset_height)) {
+      configured_width = preset_width;
     }
   }
   return uint32_t(std::clamp(configured_width, 640, 0x0FFF));
@@ -87,15 +86,11 @@ uint32_t GetConfiguredVideoModeHeight() {
   }
   int32_t configured_height = REXCVAR_GET(video_mode_height);
   if (!rex::cvar::HasNonDefaultValue("video_mode_height")) {
-    if (rex::cvar::HasNonDefaultValue("window_height") && REXCVAR_GET(window_height) > 0) {
-      configured_height = REXCVAR_GET(window_height);
-    } else {
-      int32_t preset_width = 0;
-      int32_t preset_height = 0;
-      if (rex::graphics::video_mode_util::TryGetResolutionPresetFromCVar(preset_width,
-                                                                         preset_height)) {
-        configured_height = preset_height;
-      }
+    int32_t preset_width = 0;
+    int32_t preset_height = 0;
+    if (rex::graphics::video_mode_util::TryGetResolutionPresetFromCVar(preset_width,
+                                                                       preset_height)) {
+      configured_height = preset_height;
     }
   }
   return uint32_t(std::clamp(configured_height, 480, 0x0FFF));

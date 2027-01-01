@@ -723,10 +723,13 @@ class GameMenu final : public rex::ui::WindowInputListener {
         break;
       case Page::kGraphics:
 #if REX_PLATFORM_WIN32
-        Select("Renderer", "gpu",
+        Select("Graphics backend", "gpu",
                "|Automatic;vulkan|Vulkan;d3d12|Direct3D 12;d3d11|Direct3D 11 (experimental)",
                Apply::kRestart);
 #endif
+        Select("Renderer", "render_target_path_vulkan",
+               "native|Native (recommended);fsi|Legacy;experimental|Experimental (matas234)",
+               Apply::kRestart);
         Select("Render resolution", "resolution_scale",
                "1|1x (720p);2|2x (1440p);3|3x (2160p);4|4x (2880p)", Apply::kRestart);
         Select("Visual style", "visual_style",

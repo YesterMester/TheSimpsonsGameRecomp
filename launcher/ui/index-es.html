@@ -429,9 +429,8 @@
     <div class="banner" id="inputbanner">
       <span id="inputbannertext">Configurado para un <u>control</u> — para jugar con teclado y mouse, actívalo en Ajustes → Teclado y mouse.</span>
     </div>
-    <div class="card hidden" id="experimental-renderer-control">
-      <label class="switch"><input type="checkbox" id="experimental-renderer" aria-describedby="experimental-renderer-warning"> Usar el renderizador nativo experimental</label>
-      <p class="banner hidden" id="experimental-renderer-warning" role="status">Es posible que algunas sombras, partículas y partes de la interfaz se vean distintas o no aparezcan. Este modo usa sus propias partidas y ajustes. Desmarca la casilla para volver al renderizador estándar.</p>
+    <div class="banner hidden" id="rendererwarning" role="status">
+      <span>El <b>renderizador experimental</b> está activado. Es posible que algunas sombras, partículas y partes de la interfaz se vean distintas o no aparezcan, y que el juego vaya más lento. Cámbialo en Ajustes → Gráficos → Renderizador.</span>
     </div>
     <div class="badges" id="platformbadges"></div>
     <div class="row" style="margin-top:18px">
@@ -533,10 +532,11 @@
         <div class="field">
           <label>Renderizador</label>
           <select id="s-render_target_path_vulkan">
-            <option value="native">Nativo (objetivos de renderizado de GPU)</option>
+            <option value="native">Nativo (recomendado)</option>
             <option value="fsi">Heredado (emulación EDRAM de Xbox)</option>
+            <option value="experimental">Experimental (de matas234)</option>
           </select>
-          <div class="hint">Nativo dibuja usando los objetivos de renderizado propios de tu GPU. Heredado emula la memoria de video de Xbox 360 en shaders, útil como respaldo si algo se ve mal en Nativo. Solo Vulkan. Requiere reinicio.</div>
+          <div class="hint">Nativo dibuja usando los objetivos de renderizado propios de tu GPU. Heredado emula la memoria de video de Xbox 360 en shaders, útil como respaldo si algo se ve mal en Nativo (solo Vulkan). Experimental vuelve a dibujar la escena con el renderizador de matas234, en Vulkan y Direct3D 12: las sombras, las partículas y la interfaz pueden verse distintas, y el suavizado de bordes y los ajustes de color no se aplican. Requiere reinicio.</div>
         </div>
         <div class="field">
           <label>Dispositivo Vulkan (multi-GPU / laptop)</label>
@@ -1395,11 +1395,6 @@ async function refresh(){
     const st = await api.get("/api/status");
     const gameEnded = lastStatus && lastStatus.running && !st.running;
     lastStatus = st;
-    const experimental = $("#experimental-renderer");
-    $("#experimental-renderer-control").classList.toggle("hidden", !st.experimental_renderer_available);
-    experimental.disabled = !st.experimental_renderer_available || st.running;
-    if (!st.experimental_renderer_available) experimental.checked = false;
-    updateRendererWarning();
     if (gameEnded && settingsLoaded && !savePending && !savingSettings) loadSettings().catch(() => {});
     renderCapture(st.capture_armed);
     artList = st.art || [];
@@ -1601,13 +1596,12 @@ $("#copylogbtn").onclick = async () => {
 
 /* jugar / detener / steam */
 function updateRendererWarning() {
-  $("#experimental-renderer-warning").classList.toggle("hidden", !$("#experimental-renderer").checked);
+  $("#rendererwarning").classList.toggle("hidden", $("#s-render_target_path_vulkan").value !== "experimental");
 }
-$("#experimental-renderer").onchange = updateRendererWarning;
+$("#s-render_target_path_vulkan").addEventListener("change", updateRendererWarning);
 $("#playbtn").onclick = async () => {
   if (!await flushSettings()) return;
-  const experimental_renderer = $("#experimental-renderer").checked;
-  api.post("/api/launch", {experimental_renderer}).then(async r => {
+  api.post("/api/launch").then(async r => {
     await refresh();
     if (!r.ok) $("#playstatus").textContent = ("Error al iniciar: " + (r.msg || r.error || "error desconocido"));
   }).catch(e => { $("#playstatus").textContent = "Falló la solicitud de inicio: " + e; });
@@ -2162,6 +2156,7 @@ async function loadSettings(){
   $("#s-resolution").value = v.resolution || "";
   $("#s-gpu").value = v.gpu || "";
   $("#s-render_target_path_vulkan").value = v.render_target_path_vulkan || "native";
+  updateRendererWarning();
   $("#s-vulkan_device").value = v.vulkan_device >= 0 ? String(v.vulkan_device) : "";
   $("#s-vsync").checked = v.vsync;
   $("#s-widescreen").checked = v.widescreen === true;

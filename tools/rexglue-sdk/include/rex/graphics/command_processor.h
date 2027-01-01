@@ -202,6 +202,13 @@ class CommandProcessor {
     return gamma_ramp_256_entry_table_;
   }
   const reg::DC_LUT_PWL_DATA* gamma_ramp_pwl_rgb() const { return gamma_ramp_pwl_rgb_[0]; }
+  // The swap applies the PWL ramp to 10-bit frontbuffers and the table to others.
+  static bool UsesPwlGammaRamp(xenos::TextureFormat frontbuffer_format) {
+    return frontbuffer_format == xenos::TextureFormat::k_2_10_10_10 ||
+           frontbuffer_format == xenos::TextureFormat::k_2_10_10_10_AS_16_16_16_16;
+  }
+  // The current ramp as a 1024-entry table (see NativeGuestFrameInfo::gamma_ramp).
+  const uint32_t* EvaluateGammaRamp(xenos::TextureFormat frontbuffer_format);
   virtual void OnGammaRamp256EntryTableValueWritten() {}
   virtual void OnGammaRampPWLValueWritten() {}
 
@@ -432,6 +439,7 @@ class CommandProcessor {
  private:
   reg::DC_LUT_30_COLOR gamma_ramp_256_entry_table_[256] = {};
   reg::DC_LUT_PWL_DATA gamma_ramp_pwl_rgb_[128][3] = {};
+  uint32_t evaluated_gamma_ramp_[1024] = {};
   uint32_t gamma_ramp_rw_component_ = 0;
 };
 

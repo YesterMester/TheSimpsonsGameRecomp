@@ -441,9 +441,8 @@
     <div class="banner" id="inputbanner">
       <span id="inputbannertext">Set up for a <u>controller</u> — to play with keyboard &amp; mouse, turn it on in Settings → Keyboard &amp; mouse.</span>
     </div>
-    <div class="card hidden" id="experimental-renderer-control">
-      <label class="switch"><input type="checkbox" id="experimental-renderer" aria-describedby="experimental-renderer-warning"> Use the experimental native renderer</label>
-      <p class="banner hidden" id="experimental-renderer-warning" role="status">Shadows, particles and parts of the HUD may look different or be missing. This mode uses its own saves and settings. Clear the checkbox to return to the standard renderer.</p>
+    <div class="banner hidden" id="rendererwarning" role="status">
+      <span>The <b>experimental renderer</b> is on. Shadows, particles and parts of the HUD may look different or be missing, and the game can run slower. Change it in Settings → Graphics → Renderer.</span>
     </div>
     <div class="badges" id="platformbadges"></div>
     <div class="row" style="margin-top:18px">
@@ -545,10 +544,11 @@
         <div class="field">
           <label>Renderer</label>
           <select id="s-render_target_path_vulkan">
-            <option value="native">Native (GPU render targets)</option>
+            <option value="native">Native (recommended)</option>
             <option value="fsi">Legacy (Xbox EDRAM emulation)</option>
+            <option value="experimental">Experimental (by matas234)</option>
           </select>
-          <div class="hint">Native draws with your GPU's own render targets. Legacy emulates the Xbox 360's video memory in shaders, a fallback if something looks wrong on Native. Vulkan only. Restart needed.</div>
+          <div class="hint">Native draws with your GPU's own render targets. Legacy emulates the Xbox 360's video memory in shaders, a fallback if something looks wrong on Native (Vulkan only). Experimental redraws the scene with matas234's renderer, on Vulkan and Direct3D 12: shadows, particles and the HUD may differ, and Anti-aliasing and the colour settings don't apply. Restart needed.</div>
         </div>
         <div class="field">
           <label>Vulkan device (multi-GPU / laptop)</label>
@@ -1424,11 +1424,6 @@ async function refresh(){
     const st = await api.get("/api/status");
     const gameEnded = lastStatus && lastStatus.running && !st.running;
     lastStatus = st;
-    const experimental = $("#experimental-renderer");
-    $("#experimental-renderer-control").classList.toggle("hidden", !st.experimental_renderer_available);
-    experimental.disabled = !st.experimental_renderer_available || st.running;
-    if (!st.experimental_renderer_available) experimental.checked = false;
-    updateRendererWarning();
     if (gameEnded && settingsLoaded && !savePending && !savingSettings) loadSettings().catch(() => {});
     renderCapture(st.capture_armed);
     artList = st.art || [];
@@ -1632,14 +1627,13 @@ $("#copylogbtn").onclick = async () => {
 
 /* play / stop / steam */
 function updateRendererWarning() {
-  $("#experimental-renderer-warning").classList.toggle("hidden", !$("#experimental-renderer").checked);
+  $("#rendererwarning").classList.toggle("hidden", $("#s-render_target_path_vulkan").value !== "experimental");
 }
-$("#experimental-renderer").onchange = updateRendererWarning;
+$("#s-render_target_path_vulkan").addEventListener("change", updateRendererWarning);
 $("#playbtn").onclick = async () => {
   // A setting changed a moment ago is written before the game reads it.
   if (!await flushSettings()) return;
-  const experimental_renderer = $("#experimental-renderer").checked;
-  api.post("/api/launch", {experimental_renderer}).then(async r => {
+  api.post("/api/launch").then(async r => {
     await refresh();
     if (!r.ok) $("#playstatus").textContent = ("Launch failed: " + (r.msg || r.error || "unknown error"));
   }).catch(e => { $("#playstatus").textContent = "Launch request failed: " + e; });
@@ -2204,6 +2198,7 @@ async function loadSettings(){
   $("#s-resolution").value = v.resolution || "";
   $("#s-gpu").value = v.gpu || "";
   $("#s-render_target_path_vulkan").value = v.render_target_path_vulkan || "native";
+  updateRendererWarning();
   $("#s-vulkan_device").value = v.vulkan_device >= 0 ? String(v.vulkan_device) : "";
   $("#s-vsync").checked = v.vsync;
   $("#s-widescreen").checked = v.widescreen === true;

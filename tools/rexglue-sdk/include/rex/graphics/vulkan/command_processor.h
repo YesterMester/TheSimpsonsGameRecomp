@@ -50,6 +50,8 @@
 
 namespace rex::graphics::vulkan {
 
+class VulkanNativeRhi;
+
 // Counters of native vertex and index snapshot work for the gpu_wait_stats log.
 enum NativeSnapshotStat : uint32_t {
   kNativeSnapshotLookups,
@@ -231,6 +233,16 @@ class VulkanCommandProcessor : public CommandProcessor {
     return submission_completed_ + uint64_t(submissions_in_flight_fences_.size()) + 1;
   }
   uint64_t GetCompletedSubmission() const { return submission_completed_; }
+  uint64_t PollCompletedSubmission() {
+    CheckSubmissionFenceAndDeviceLoss(0);
+    return submission_completed_;
+  }
+  void AwaitSubmission(uint64_t submission) { CheckSubmissionFenceAndDeviceLoss(submission); }
+  void InvalidateExternalGraphicsState() {
+    dynamic_viewport_update_needed_ = true;
+    dynamic_scissor_update_needed_ = true;
+    current_external_graphics_pipeline_ = VK_NULL_HANDLE;
+  }
 
   // Sparse binds are:
   // - In a single submission, all submitted in one vkQueueBindSparse.
@@ -1146,6 +1158,9 @@ class VulkanCommandProcessor : public CommandProcessor {
   VkDescriptorBufferInfo native_memexport_buffer_ = {};
   uint32_t native_memexport_base_ = 0;
   uint32_t native_vertex_index_address_ = UINT32_MAX;
+
+  // For the experimental scene renderer (native_guest_renderer.h).
+  std::unique_ptr<VulkanNativeRhi> native_rhi_;
 };
 
 }  // namespace rex::graphics::vulkan

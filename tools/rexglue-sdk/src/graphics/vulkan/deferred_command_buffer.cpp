@@ -532,6 +532,15 @@ void DeferredCommandBuffer::ExecuteRange(VkCommandBuffer command_buffer, const u
                                  rex::align(sizeof(ArgsVkSetViewport), alignof(VkViewport))));
       } break;
 
+      case Command::kVkResolveImage: {
+        auto& args = *reinterpret_cast<const ArgsVkResolveImage*>(stream);
+        dfn.vkCmdResolveImage(command_buffer, args.src_image, args.src_image_layout, args.dst_image,
+                              args.dst_image_layout, args.region_count,
+                              reinterpret_cast<const VkImageResolve*>(
+                                  reinterpret_cast<const uint8_t*>(stream) +
+                                  rex::align(sizeof(ArgsVkResolveImage), alignof(VkImageResolve))));
+      } break;
+
       default:
         assert_unhandled_case(header.command);
         break;

@@ -260,9 +260,12 @@ REXCVAR_DECLARE(bool, vulkan_dynamic_rendering);
 // lot of GPU time per pixel. The host path's old character-color defect did
 // not reproduce on character-bearing frame traces, and menus, FMV, cutscenes
 // and gameplay render identically on both, so "native" is the default.
+// "experimental" is "native" with the game's scene drawn again by matas234's
+// renderer (rex/graphics/native_guest_renderer.h), on Direct3D 12 as well.
 REXCVAR_DEFINE_STRING(render_target_path_vulkan, "native", "GPU/Vulkan",
-                      "Render target path: native (GPU render targets) or fsi (EDRAM "
-                      "emulation in the pixel shader)")
+                      "Render target path: native (GPU render targets), fsi (EDRAM "
+                      "emulation in the pixel shader) or experimental (native, with the "
+                      "scene drawn by matas234's renderer)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 // DEFINE_string(
@@ -522,7 +525,7 @@ bool VulkanRenderTargetCache::Initialize(uint32_t shared_memory_binding_count) {
     path_ = Path::kPixelShaderInterlock;
   } else {
     path_ = Path::kHostRenderTargets;
-    native_rt_mode_ = requested_rt_path == "native";
+    native_rt_mode_ = requested_rt_path == "native" || requested_rt_path == "experimental";
   }
   // Fragment shader interlock is a feature implemented by pretty advanced GPUs,
   // closer to Direct3D 11 / OpenGL ES 3.2 level mainly, not Direct3D 10 /

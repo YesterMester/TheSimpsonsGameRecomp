@@ -273,20 +273,22 @@ and installs what 0.0.7.0 added: the mod runtime's description, the Modkit and, 
 launcher's own window. Until then the game plays, but mods cannot be enabled. In Steam Deck
 Game Mode this second step runs by itself on the first start.
 
-### Experimental native renderer
+### Choosing a renderer
 
-The optional [matas234 renderer](https://github.com/matas234/TheSimpsonsGameRecomp/tree/4fcaecc482ce765483c7a454f5ce3dc47e4942cb) runs on x64 Windows with Direct3D 12 and on x64 Linux with Vulkan.
-When a matching `TheSimpsonsGame-Experimental-Renderer-*` archive is available, extract it into the folder
-containing the main launcher. Keep the `experimental-renderer` folder intact. Restart the
-launcher and select **Use the experimental native renderer** on **Play**. Shadows, particles
-and some HUD elements may differ or be missing. It starts with an independent save and
-configuration directory and skips installed mods. Clear the checkbox to switch back.
+**Settings → Graphics → Renderer** has three choices in every build, and the in-game menu has
+the same list under **Graphics**. Changing it needs a restart.
 
-The fork requires generated engine sources from its own SDK revision. The release workflow
-builds the optional archives when a maintainer supplies an Actions run ID in
-`renderer_source_run`. The `experimental-renderer-source` artifact in that run contains the
-contents of the fork's `simpsons/generated/default/` and a `revision.txt` with the pinned fork
-commit. Keep game data and the original executable out of the artifact.
+| Renderer | What it does |
+|---|---|
+| **Native** (default, recommended) | Draws with your GPU's own render targets. |
+| **Legacy** | Emulates the Xbox 360's video memory in shaders. A fallback if something looks wrong on Native. Vulkan only. |
+| **Experimental** | Draws the scene with [matas234's renderer](https://github.com/matas234/TheSimpsonsGameRecomp). Vulkan and Direct3D 12. |
+
+The experimental renderer uses the same saves, settings and mods. Shadows, particles and parts of
+the HUD may look different or be missing. Anti-aliasing and the colour settings don't apply to it:
+it has its own 4x MSAA. Native keeps running underneath, so it isn't faster. Videos and loading
+screens use Native, and so does the whole game if the experimental renderer can't start on your
+graphics card or if Direct3D 11 is selected.
 
 **Windows ISO extractor.** The 0.0.7.0 packaging uses the unchanged 41,472-byte Win64 Release
 build from [XboxDev/extract-xiso](https://github.com/XboxDev/extract-xiso/releases/tag/build-202609111233),

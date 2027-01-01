@@ -51,6 +51,7 @@
 #include <rex/perf/frame_index.h>
 #include <rex/ppc.h>
 
+#include "native/scene_capture.h"
 #include "native_gpu_calls.h"
 
 REXCVAR_DEFINE_BOOL(draw_telemetry, false, "GPU",
@@ -254,8 +255,12 @@ void RecordDraw(size_t hook, uint32_t lr, uint32_t r4, uint32_t r5) {
 
 // Strong overrides preserve the original whole-function fallback when a native
 // producer cannot handle the call.
-#define DRAW_TELEMETRY_HOOK(index, function)                                             \
+#define DRAW_TELEMETRY_HOOK(index, function) DRAW_CAPTURE_HOOK(index, function, (void)0)
+// `capture` feeds the experimental renderer (native/scene_capture.h).
+#define DRAW_CAPTURE_HOOK(index, function, capture)                                      \
   REX_FUNC(function) {                                                                   \
+    if (simpsons::native::SceneCaptureEnabled())                                         \
+      capture;                                                                           \
     if (TelemetryEnabled()) {                                                            \
       RecordDraw(index, uint32_t(ctx.lr), ctx.r4.u32, ctx.r5.u32);                       \
     }                                                                                    \
@@ -272,13 +277,21 @@ DRAW_TELEMETRY_HOOK(4, sub_82464590)
 DRAW_TELEMETRY_HOOK(5, sub_82455570)
 DRAW_TELEMETRY_HOOK(6, sub_82444A48)
 DRAW_TELEMETRY_HOOK(7, sub_82444A80)
-DRAW_TELEMETRY_HOOK(8, sub_8244C450)
+DRAW_CAPTURE_HOOK(8, sub_8244C450,
+                  simpsons::native::RecordBeginVertices(base, ctx.r3.u32, uint32_t(ctx.lr),
+                                                        ctx.r4.u32, ctx.r5.u32, ctx.r6.u32))
 DRAW_TELEMETRY_HOOK(9, sub_8244C970)
-DRAW_TELEMETRY_HOOK(10, sub_8244CF78)
-DRAW_TELEMETRY_HOOK(11, sub_8244D360)
+DRAW_CAPTURE_HOOK(10, sub_8244CF78,
+                  simpsons::native::RecordNonIndexedDraw(base, ctx.r3.u32, uint32_t(ctx.lr),
+                                                         ctx.r4.u32, ctx.r5.u32, ctx.r6.u32))
+DRAW_CAPTURE_HOOK(11, sub_8244D360,
+                  simpsons::native::RecordIndexedDrawInActiveScope(
+                      base, ctx.r3.u32, uint32_t(ctx.lr), ctx.r4.u32, int32_t(ctx.r5.u32),
+                      ctx.r6.u32, ctx.r7.u32))
 DRAW_TELEMETRY_HOOK(12, sub_8244D7B8)
 DRAW_TELEMETRY_HOOK(13, sub_8244DC30)
-DRAW_TELEMETRY_HOOK(14, sub_824529C0)
+DRAW_CAPTURE_HOOK(14, sub_824529C0,
+                  simpsons::native::RecordClearColor(base, ctx.r4.u32, ctx.r6.u32))
 DRAW_TELEMETRY_HOOK(15, sub_8246AEF0)
 DRAW_TELEMETRY_HOOK(16, sub_8246AF58)
 DRAW_TELEMETRY_HOOK(17, sub_8246C750)

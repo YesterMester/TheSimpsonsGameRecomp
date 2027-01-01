@@ -13,6 +13,7 @@
 #include "game_canvas.h"
 #include "game_thread.h"
 #include "host_memory.h"
+#include "native/simpsons_native_renderer.h"
 #include "debug_menu.h"
 #include "saves.h"
 #include "snapshot.h"
@@ -104,8 +105,10 @@ class SimpsonsApp : public rex::ReXApp {
     debug_menu::Init(config_path());
     game_ui::Init(runtime(), window());
     InitCutsceneSkip(runtime(), window());
+    simpsons::native::Init(runtime(), window());
   }
   void OnShutdown() override {
+    simpsons::native::Shutdown();
     ShutdownCutsceneSkip();
     spawner::Shutdown();
     modkit_game::Shutdown();

@@ -127,58 +127,23 @@ class LauncherPatches(unittest.TestCase):
             self.assertIn("vc_redist.x64.exe", message)
             start.assert_not_called()
 
-    def test_experimental_renderer_requires_the_matching_revision_and_isolates_progress(self):
-        root = self.app.GAMEDATA
-        (root / "default.xex").touch()
-        (root / "movies").mkdir()
-        user_data = root / "progress"
-        user_data.mkdir()
-
-        for platform, executable, library, gpu in (
-            ("Windows", "simpsons.exe", "rexruntimerd.dll", "d3d12"),
-            ("Linux", "simpsons", "librexruntimerd.so", "vulkan"),
-        ):
-            with self.subTest(platform=platform), ExitStack() as stack:
-                renderer = root / platform / "experimental-renderer"
-                renderer.mkdir(parents=True)
-                binary = renderer / executable
-                binary.touch()
-                revision = renderer / "revision.txt"
-                revision.write_text(self.app.EXPERIMENTAL_RENDERER_REVISION, encoding="ascii")
-                for name, value in {
-                    "PLAT": platform, "USER_DATA": user_data,
-                    "EXPERIMENTAL_RENDERER_DIR": renderer, "EXPERIMENTAL_RENDERER_BIN": binary,
-                    "game_proc": None, "last_game_experimental": False,
-                }.items():
-                    stack.enter_context(mock.patch.object(self.app, name, value))
-                stack.enter_context(mock.patch.object(self.app, "game_running_pids", return_value=[]))
-                stack.enter_context(mock.patch.object(self.app, "external_environment", return_value={}))
-                stack.enter_context(mock.patch.object(ctypes, "WinDLL", create=True))
-                start = stack.enter_context(mock.patch.object(self.app.subprocess, "Popen"))
-                watcher = stack.enter_context(mock.patch.object(self.app.threading, "Thread"))
-                repair = stack.enter_context(mock.patch.object(self.app, "repair_saves"))
-                settings = stack.enter_context(mock.patch.object(self.app, "write_settings"))
-
-                self.assertFalse(self.app.launch_game(experimental_renderer=True)[0])
-                (renderer / library).touch()
-                revision.write_text("wrong-revision", encoding="ascii")
-                self.assertFalse(self.app.launch_game(experimental_renderer=True)[0])
-                start.assert_not_called()
-
-                revision.write_text(self.app.EXPERIMENTAL_RENDERER_REVISION, encoding="ascii")
-                self.assertTrue(self.app.launch_game(experimental_renderer=True)[0])
-                start.assert_called_once()
-                self.assertEqual(start.call_args.args[0], [
-                    str(binary), "--game_data_root", str(root), "--user_data_root",
-                    str(root / "progress-experimental-renderer"), "--mods_disabled=true",
-                    "--native_guest_renderer=true", f"--gpu={gpu}",
-                ])
-                self.assertEqual(start.call_args.kwargs["cwd"], renderer)
-                if platform == "Linux":
-                    self.assertEqual(start.call_args.kwargs["env"]["LD_LIBRARY_PATH"], str(renderer))
-                self.assertEqual(watcher.call_args.kwargs["args"], (start.return_value, None, True))
-                repair.assert_not_called()
-                settings.assert_not_called()
+    def test_every_launcher_and_the_game_menu_offer_the_three_renderers(self):
+        root = Path(__file__).resolve().parents[2]
+        key = "render_target_path_vulkan"
+        self.assertEqual(self.app.SETTINGS_SCHEMA[key][1], "native")
+        for page in ("index.html", "index-es.html"):
+            text = (root / "launcher" / "ui" / page).read_text(encoding="utf-8")
+            select = re.search(rf'<select id="s-{key}">(.*?)</select>', text, re.S).group(1)
+            self.assertEqual(re.findall(r'value="(\w+)"', select),
+                             ["native", "fsi", "experimental"], page)
+            self.assertIn('id="rendererwarning"', text)
+        mac = (root / "tools/macos-launcher/LauncherMain.swift").read_text(encoding="utf-8")
+        picker = mac.split("selection: $model.renderer)")[1].split("labelsHidden")[0]
+        self.assertEqual(re.findall(r'tag\("(\w+)"\)', picker), ["native", "fsi", "experimental"])
+        menu = (root / "simpsons/src/game_menu.cpp").read_text(encoding="utf-8")
+        row = re.search(rf'Select\("Renderer", "{key}",\s*"([^"]+)"', menu).group(1)
+        self.assertEqual([item.split("|")[0] for item in row.split(";")],
+                         ["native", "fsi", "experimental"])
 
     # The Linux bundle's library paths only; Windows also upper-cases
     # environment names, so the forced-Linux comparison cannot hold there.

@@ -33,6 +33,10 @@ set(SIMPSONS_SOURCES
     src/modkit_models_hook.cpp
     src/modkit_meshes.cpp
     src/modkit_filesystem.cpp
+    src/native/particle_shader.cpp
+    src/native/scene_capture.cpp
+    src/native/simpsons_native_renderer.cpp
+    src/native/texture_cache.cpp
     src/native_gpu_calls.cpp
     src/native_gpu_constants.cpp
     src/native_gpu_vertices.cpp

@@ -17,6 +17,7 @@ XE_UI_VULKAN_FUNCTION(vkCmdFillBuffer)  // HAND PATCH: EDRAM zero-init
 XE_UI_VULKAN_FUNCTION(vkCmdCopyBufferToImage)
 XE_UI_VULKAN_FUNCTION(vkCmdCopyImage)
 XE_UI_VULKAN_FUNCTION(vkCmdCopyImageToBuffer)
+XE_UI_VULKAN_FUNCTION(vkCmdResolveImage)
 XE_UI_VULKAN_FUNCTION(vkCmdCopyQueryPoolResults)
 XE_UI_VULKAN_FUNCTION(vkCmdDispatch)
 XE_UI_VULKAN_FUNCTION(vkCmdDraw)

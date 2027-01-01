@@ -109,6 +109,18 @@ class DeferredCommandList {
     args.src_resource = src_resource;
   }
 
+  void D3DResolveSubresource(ID3D12Resource* dst_resource, UINT dst_subresource,
+                             ID3D12Resource* src_resource, UINT src_subresource,
+                             DXGI_FORMAT format) {
+    auto& args = *reinterpret_cast<D3DResolveSubresourceArguments*>(
+        WriteCommand(Command::kD3DResolveSubresource, sizeof(D3DResolveSubresourceArguments)));
+    args.dst_resource = dst_resource;
+    args.dst_subresource = dst_subresource;
+    args.src_resource = src_resource;
+    args.src_subresource = src_subresource;
+    args.format = format;
+  }
+
   void CopyTexture(const D3D12_TEXTURE_COPY_LOCATION& dst, const D3D12_TEXTURE_COPY_LOCATION& src) {
     auto& args = *reinterpret_cast<CopyTextureArguments*>(
         WriteCommand(Command::kCopyTexture, sizeof(CopyTextureArguments)));
@@ -458,6 +470,7 @@ class DeferredCommandList {
     kD3DClearUnorderedAccessViewUint,
     kD3DCopyBufferRegion,
     kD3DCopyResource,
+    kD3DResolveSubresource,
     kCopyTexture,
     kD3DCopyTextureRegion,
     kD3DDispatch,
@@ -539,6 +552,14 @@ class DeferredCommandList {
   struct D3DCopyResourceArguments {
     ID3D12Resource* dst_resource;
     ID3D12Resource* src_resource;
+  };
+
+  struct D3DResolveSubresourceArguments {
+    ID3D12Resource* dst_resource;
+    UINT dst_subresource;
+    ID3D12Resource* src_resource;
+    UINT src_subresource;
+    DXGI_FORMAT format;
   };
 
   struct CopyTextureArguments {

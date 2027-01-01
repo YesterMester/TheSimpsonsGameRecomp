@@ -196,21 +196,6 @@ else:
 BUILD_DIR = GAME_BIN.parent
 GAME_TOML = BUILD_DIR / "simpsons.toml"
 GAMEDATA = ROOT / "gamedata"
-EXPERIMENTAL_RENDERER_REVISION = "4fcaecc482ce765483c7a454f5ce3dc47e4942cb"
-EXPERIMENTAL_RENDERER_DIR = ROOT / "experimental-renderer"
-EXPERIMENTAL_RENDERER_BIN = EXPERIMENTAL_RENDERER_DIR / GAME_BIN.name
-
-
-def experimental_renderer_available():
-    if PLAT not in ("Windows", "Linux") or not EXPERIMENTAL_RENDERER_BIN.is_file():
-        return False
-    runtime = "rexruntimerd.dll" if PLAT == "Windows" else "librexruntimerd.so"
-    try:
-        return ((EXPERIMENTAL_RENDERER_DIR / runtime).is_file() and
-                (EXPERIMENTAL_RENDERER_DIR / "revision.txt").read_text(encoding="ascii").strip()
-                == EXPERIMENTAL_RENDERER_REVISION)
-    except (OSError, UnicodeError):
-        return False
 
 
 def _user_data_dir():
@@ -481,7 +466,9 @@ SETTINGS_SCHEMA = {
     "gpu": ("str", "", True),
     "vulkan_device": ("int", -1, True),
     # renderer: "native" = GPU render targets; "fsi" = Xbox EDRAM emulated in
-    # the pixel shader (accurate fallback). Vulkan only; chosen at startup.
+    # the pixel shader (accurate fallback, Vulkan only); "experimental" = native
+    # with the scene drawn by matas234's renderer (Vulkan and D3D12). Chosen at
+    # startup.
     "render_target_path_vulkan": ("str", "native", True),
     # Native GPU API calls (simpsons/src/native_gpu_calls.cpp): direct native
     # draw builders, bounded state flushes, and fast vertex/constant paths.
@@ -538,7 +525,6 @@ LOGO_MOVIES = ("ealogo", "ealogo_sd", "foxlogo", "foxlogo_sd",
 
 game_proc_lock = threading.Lock()
 game_proc = None
-last_game_experimental = False
 install_state = {"running": False, "log": [], "ok": None}
 update_state = {"checked": False, "msg": "", "update_available": False, "download_url": None,
                 "latest_tag": "", "applying": False, "apply_msg": "", "repair": False}
@@ -1163,13 +1149,10 @@ def game_running_pids():
     else:
         own = []
     if PLAT in ("Windows", "Linux"):
-        # The launcher and Modkit share the same launch lock and see either engine.
+        # The launcher and Modkit share the same launch lock.
         find_pids = (modkit_process.windows_game_pids if PLAT == "Windows"
                      else modkit_process.linux_game_pids)
-        binaries = [GAME_BIN]
-        if EXPERIMENTAL_RENDERER_BIN.is_file():
-            binaries.append(EXPERIMENTAL_RENDERER_BIN)
-        return sorted({*own, *find_pids(*binaries)})
+        return sorted({*own, *find_pids(GAME_BIN)})
     try:
         out = subprocess.run(["pgrep", "-x", GAME_BIN.name[:15]], capture_output=True, text=True,
                              **POPEN_NO_WINDOW)
@@ -1360,7 +1343,6 @@ def status(language=None):
         "ui_theme": CONFIG.get("ui_theme", "system"),
         "ui_language": CONFIG.get("ui_language", "en"),
         "engine_ready": GAME_BIN.exists(),
-        "experimental_renderer_available": experimental_renderer_available(),
         "engine_date": time.strftime("%Y-%m-%d %H:%M", time.localtime(GAME_BIN.stat().st_mtime)) if GAME_BIN.exists() else None,
         "gamedata_ready": gamedata_ok(),
         "art": art_files(),
@@ -2772,25 +2754,21 @@ def _watch_game_exit(proc, diag=None, isolated=False):
             pass
 
 
-def launch_game(creator_id=None, creator_preview=None, quick_launch=None, experimental_renderer=False):
+def launch_game(creator_id=None, creator_preview=None, quick_launch=None):
     try:
         with modkit_process.game_launch_lock(LAUNCHER_DIR):
-            return _launch_game(creator_id, creator_preview, quick_launch, experimental_renderer)
+            return _launch_game(creator_id, creator_preview, quick_launch)
     except BlockingIOError:
         return False, "Another application is preparing the game. Wait for it to finish."
 
 
-def _launch_game(creator_id=None, creator_preview=None, quick_launch=None, experimental_renderer=False):
-    global game_proc, last_creator_session, last_game_experimental
+def _launch_game(creator_id=None, creator_preview=None, quick_launch=None):
+    global game_proc, last_creator_session
     with game_proc_lock:
         if game_running_pids():
             return False, "Game is already running"
         if install_state["running"]:
             return False, "Wait for installation to finish."
-        if experimental_renderer and (creator_id is not None or quick_launch):
-            return False, "The experimental renderer is available from the Play tab."
-        if experimental_renderer and not experimental_renderer_available():
-            return False, "Install the matching experimental renderer package to use this option."
         creator_session = None
         if creator_id is not None:
             try:
@@ -2800,7 +2778,7 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None, exper
                     mod_packages.read_json(BUILD_DIR / "simpsons-modkit.json"), creator_preview, GAMEDATA)
             except (ValueError, OSError) as error:
                 return False, str(error)
-        if not creator_session and not experimental_renderer:
+        if not creator_session:
             retire_instant_popin_patch()
         if not GAMEDATA.is_dir():
             return False, ("No game data installed yet — use the Install tab to install "
@@ -2828,25 +2806,6 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None, exper
                                f"({', '.join(missing)}). Install the latest x64 redistributable from "
                                "https://aka.ms/vs/17/release/vc_redist.x64.exe and press "
                                "Play again.")
-        if experimental_renderer:
-            experimental_data = USER_DATA.with_name(USER_DATA.name + "-experimental-renderer")
-            cmd = [str(EXPERIMENTAL_RENDERER_BIN), "--game_data_root", str(GAMEDATA),
-                   "--user_data_root", str(experimental_data), "--mods_disabled=true",
-                   "--native_guest_renderer=true",
-                   "--gpu=" + ("d3d12" if PLAT == "Windows" else "vulkan")]
-            env = external_environment()
-            env["DISABLE_LSFG"] = "1"
-            if PLAT == "Linux":
-                env["LD_LIBRARY_PATH"] = str(EXPERIMENTAL_RENDERER_DIR)
-            try:
-                game_proc = subprocess.Popen(cmd, cwd=EXPERIMENTAL_RENDERER_DIR, env=env,
-                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                             **POPEN_NO_WINDOW)
-            except OSError as error:
-                return False, f"Could not start the experimental renderer: {error}"
-            last_game_experimental = True
-            threading.Thread(target=_watch_game_exit, args=(game_proc, None, True), daemon=True).start()
-            return True, "launched"
         if (installed_build_variant() or VARIANT_DEFAULT) == VARIANT_DEFAULT and \
                 (FROZEN or installed_build_variant()) and not cpu_runs_default_build():
             return False, ("This build needs a CPU with AVX2 (Intel from 2013 or AMD from "
@@ -2946,7 +2905,6 @@ def _launch_game(creator_id=None, creator_preview=None, quick_launch=None, exper
         finally:
             if out is not subprocess.DEVNULL:
                 out.close()  # the child holds its own duplicate of the fd
-        last_game_experimental = False
         if creator_session:
             last_creator_session = creator_session
             try:
@@ -3072,9 +3030,8 @@ def _add_to_steam():
 
 
 def tail_game_log(n=60):
-    log_root = EXPERIMENTAL_RENDERER_DIR if last_game_experimental else BUILD_DIR
     try:
-        log = max((log_root / "logs").glob("simpsons_*.log"),
+        log = max((BUILD_DIR / "logs").glob("simpsons_*.log"),
                   key=lambda p: p.stat().st_mtime, default=None)
         if log is None:
             return []
@@ -3199,8 +3156,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             return self._send(400, {"ok": False, "msg": "The request needs a valid JSON object."})
         if path == "/api/launch":
-            ok, msg = launch_game(quick_launch=body.get("quick_launch"),
-                                  experimental_renderer=body.get("experimental_renderer") is True)
+            ok, msg = launch_game(quick_launch=body.get("quick_launch"))
             return self._send_api(200 if ok else 409, {"ok": ok, "msg": msg})
         if path == "/api/stop":
             ok, msg = stop_game()

@@ -21,6 +21,8 @@
 #include <rex/dbg.h>
 #include <rex/perf/counter.h>
 #include <rex/graphics/d3d12/command_processor.h>
+#include <rex/graphics/native_guest_renderer.h>
+#include "native_rhi_d3d12.h"
 #include <rex/graphics/screen_filter.h>
 #include <rex/graphics/swap_post.h>
 #include <rex/graphics/d3d12/graphics_system.h>
@@ -894,6 +896,16 @@ void D3D12CommandProcessor::SetPrimitiveTopology(D3D12_PRIMITIVE_TOPOLOGY primit
   }
 }
 
+void D3D12CommandProcessor::RestoreDescriptorHeapsAfterExternalUse() {
+  if (bindless_resources_used_) {
+    deferred_command_list_.SetDescriptorHeaps(view_bindless_heap_, sampler_bindless_heap_current_);
+  } else if (view_bindful_heap_current_ || sampler_bindful_heap_current_) {
+    deferred_command_list_.SetDescriptorHeaps(view_bindful_heap_current_,
+                                              sampler_bindful_heap_current_);
+  }
+  current_graphics_root_up_to_date_ = 0;
+}
+
 std::string D3D12CommandProcessor::GetWindowTitleText() const {
   std::ostringstream title;
   title << "Direct3D 12";
@@ -1709,6 +1721,11 @@ bool D3D12CommandProcessor::SetupContext() {
 
 void D3D12CommandProcessor::ShutdownContext() {
   AwaitAllQueueOperationsCompletion();
+  if (native_rhi_) {
+    NotifyNativeGuestRendererDeviceShutdown(native_rhi_->device());
+    native_rhi_->Shutdown();
+    native_rhi_.reset();
+  }
   native_gpu_diagnostics().WriteReport(true);
   ShutdownOcclusionQueryResources();
 
@@ -2085,7 +2102,45 @@ void D3D12CommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbu
   bool refreshed = presenter->RefreshGuestOutput(
       guest_output_width, guest_output_height, display_width, display_height,
       [this, &swap_texture_srv_desc, frontbuffer_format, swap_texture_resource, guest_output_width,
-       guest_output_height](ui::Presenter::GuestOutputRefreshContext& context) -> bool {
+       guest_output_height, display_width,
+       display_height](ui::Presenter::GuestOutputRefreshContext& context) -> bool {
+        // The experimental scene renderer draws this frame instead, if it can.
+        if (IsNativeRenderActive()) {
+          if (!native_rhi_) {
+            native_rhi_ = std::make_unique<D3D12NativeRhi>(*this);
+            if (!native_rhi_->Initialize()) {
+              native_rhi_.reset();
+              ReportNativeRenderError("its Direct3D 12 setup failed");
+            }
+          }
+          if (native_rhi_) {
+            nrhi::Texture* guest_output_tex = nullptr;
+            nrhi::Cmd* cmd = native_rhi_->BeginFrame(
+                static_cast<ui::d3d12::D3D12Presenter::D3D12GuestOutputRefreshContext&>(context)
+                    .resource_uav_capable(),
+                guest_output_width, guest_output_height, guest_output_tex);
+            NativeGuestFrameInfo frame_info{};
+            frame_info.frame_index = frame_current_;
+            frame_info.output_width = guest_output_width;
+            frame_info.output_height = guest_output_height;
+            frame_info.display_width = display_width;
+            frame_info.display_height = display_height;
+            frame_info.aspect_ratio = float(guest_output_width) / float(guest_output_height);
+            frame_info.device = native_rhi_->device();
+            frame_info.cmd = cmd;
+            frame_info.guest_output = guest_output_tex;
+            frame_info.gamma_ramp = EvaluateGammaRamp(frontbuffer_format);
+            const bool rendered = TryRenderNativeGuestOutput(frame_info);
+            native_rhi_->EndFrame();
+            if (rendered) {
+              context.SetIs8bpc(false);
+              // Everything is submitted before the presenter gets the image.
+              SubmitBarriers();
+              EndSubmission(true);
+              return true;
+            }
+          }
+        }
         const ui::d3d12::D3D12Provider& provider = GetD3D12Provider();
         ID3D12Device* device = provider.GetDevice();
 
@@ -2150,9 +2205,7 @@ void D3D12CommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontbu
         // TODO(Triang3l): Choose between the table and PWL based on
         // DC_LUTA_CONTROL, support both for all formats (and also different
         // increments for PWL).
-        bool use_pwl_gamma_ramp =
-            frontbuffer_format == xenos::TextureFormat::k_2_10_10_10 ||
-            frontbuffer_format == xenos::TextureFormat::k_2_10_10_10_AS_16_16_16_16;
+        bool use_pwl_gamma_ramp = UsesPwlGammaRamp(frontbuffer_format);
 
         context.SetIs8bpc(!use_pwl_gamma_ramp && !use_fxaa);
 

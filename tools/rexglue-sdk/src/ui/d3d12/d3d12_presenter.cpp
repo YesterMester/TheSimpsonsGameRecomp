@@ -518,6 +518,10 @@ bool D3D12Presenter::RefreshGuestOutputImpl(
     guest_output_resource_new_desc.SampleDesc.Quality = 0;
     guest_output_resource_new_desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     guest_output_resource_new_desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+    // Only the experimental renderer draws into this image.
+    if (REXCVAR_QUERY(std::string, render_target_path_vulkan) == "experimental") {
+      guest_output_resource_new_desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    }
     if (FAILED(device->CreateCommittedResource(
             &util::kHeapPropertiesDefault, provider_.GetHeapFlagCreateNotZeroed(),
             &guest_output_resource_new_desc, kGuestOutputInternalState, nullptr,

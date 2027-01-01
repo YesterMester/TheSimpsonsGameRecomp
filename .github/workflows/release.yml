@@ -15,10 +15,6 @@ on:
         description: "Release tag (e.g. v0.0.7.2)"
         required: true
         default: "v0.0.7.2"
-      renderer_source_run:
-        description: "Optional run ID containing the experimental-renderer-source artifact"
-        type: string
-        required: false
       security_only:
         description: "Run the security review without building the packages"
         type: boolean
@@ -38,7 +34,6 @@ permissions:
 env:
   LLVM_VERSION: "20.1.8"
   RELEASE_TAG: ${{ inputs.tag }}
-  EXPERIMENTAL_RENDERER_REVISION: 4fcaecc482ce765483c7a454f5ce3dc47e4942cb
 
 jobs:
   checks:
@@ -95,30 +90,14 @@ jobs:
           - language: java-kotlin
           - language: javascript-typescript
           - language: actions
-          - language: c-cpp
-            fork: true
-            suffix: ', experimental renderer'
-            artifact: security-experimental-renderer
-            config: '{"paths-ignore":["simpsons/generated/**","**/thirdparty/**"]}'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        if: matrix.fork
-        with:
-          repository: matas234/TheSimpsonsGameRecomp
-          ref: ${{ env.EXPERIMENTAL_RENDERER_REVISION }}
-          path: renderer-source
-          persist-credentials: false
-      - name: Apply media-parser fixes to the experimental renderer
-        if: matrix.fork
-        run: tools/native-renderer/prepare_experimental_renderer.sh renderer-source
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-          source-root: ${{ matrix.fork && 'renderer-source' || '.' }}
           queries: ${{ matrix.language == 'c-cpp' && 'security-extended' || 'security-and-quality' }}
           # The handwritten code and every vendored library, without the generated
           # translation of the game.
@@ -407,7 +386,7 @@ jobs:
               throw "The packaged launcher did not open its native window and local server."
             }
             $page = Invoke-WebRequest -Uri $server.Groups[1].Value -TimeoutSec 10
-            if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'id="experimental-renderer"') {
+            if ($page.StatusCode -ne 200 -or $page.Content -notmatch 'id="rendererwarning"') {
               throw "The packaged launcher did not serve the current Play page."
             }
           } finally {
@@ -767,124 +746,14 @@ jobs:
           if-no-files-found: error
 
   # ---------------------------------------------------------------- Release
-  experimental-renderer:
-    name: Experimental renderer (${{ matrix.platform }})
-    if: ${{ !inputs.security_only && inputs.renderer_source_run != '' }}
-    permissions:
-      contents: read
-      actions: read
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: Windows
-            runner: windows-latest
-            artifact: renderer-windows-x64
-            preset: win-amd64-relwithdebinfo
-          - platform: Linux
-            runner: ubuntu-24.04
-            artifact: renderer-linux-x64
-            preset: linux-amd64-relwithdebinfo
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: matas234/TheSimpsonsGameRecomp
-          ref: ${{ env.EXPERIMENTAL_RENDERER_REVISION }}
-          path: renderer-source
-          persist-credentials: false
-      - name: Load the matching generated engine sources
-        uses: actions/download-artifact@v4
-        with:
-          name: experimental-renderer-source
-          run-id: ${{ inputs.renderer_source_run }}
-          github-token: ${{ github.token }}
-          path: renderer-source/simpsons/generated/default
-      - name: Verify the source revision and apply media-parser fixes
-        shell: bash
-        run: |
-          generated=renderer-source/simpsons/generated/default
-          test "$(tr -d '\r\n' < "$generated/revision.txt")" = "$EXPERIMENTAL_RENDERER_REVISION"
-          test -s "$generated/sources.cmake"
-          test -s "$generated/simpsons_init.h"
-          test -s "$generated/simpsons_init.cpp"
-          tools/native-renderer/prepare_experimental_renderer.sh renderer-source
-      - name: Install Windows build tools
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $llvm = '22.1.8'
-          Invoke-WebRequest "https://github.com/llvm/llvm-project/releases/download/llvmorg-$llvm/LLVM-$llvm-win64.exe" -OutFile "$env:RUNNER_TEMP\llvm.exe"
-          $install = Start-Process "$env:RUNNER_TEMP\llvm.exe" -ArgumentList '/S' -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "LLVM installer failed: $($install.ExitCode)" }
-          "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
-          choco install ninja -y --no-progress
-      - name: Install Linux build tools
-        if: runner.os == 'Linux'
-        run: |
-          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
-          sudo bash "$RUNNER_TEMP/llvm.sh" 20
-          sudo apt-get update
-          sudo apt-get install -y clang-20 lld-20 ninja-build pkg-config libvulkan-dev \
-            libx11-xcb-dev libxcb1-dev libx11-dev libxext-dev libxrandr-dev \
-            libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev wayland-protocols libudev-dev libasound2-dev libpulse-dev \
-            libpipewire-0.3-dev libdbus-1-dev libgtk-3-dev glslang-tools
-      - name: Build the fork
-        working-directory: renderer-source/simpsons
-        shell: bash
-        env:
-          PRESET: ${{ matrix.preset }}
-        run: |
-          cmake --preset "$PRESET" -DREXSDK_DIR="$PWD/../tools/rexglue-sdk" \
-            -DREXGLUE_ENABLE_TRACY=OFF -DSIMPSONS_X86_MARCH=x86-64-v2 \
-            '-DCMAKE_C_FLAGS=-march=x86-64-v2' '-DCMAKE_CXX_FLAGS=-march=x86-64-v2'
-          cmake --build --preset "$PRESET" --target simpsons
-      - name: Package Windows renderer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory experimental-renderer
-          Copy-Item renderer-source/simpsons/out/build/win-amd64-relwithdebinfo/simpsons.exe experimental-renderer/
-          Copy-Item renderer-source/tools/rexglue-sdk/out/win-amd64/*.dll experimental-renderer/
-          if (!(Test-Path experimental-renderer/rexruntimerd.dll)) { throw 'Missing renderer runtime' }
-          llvm-readobj --file-headers --coff-imports experimental-renderer/simpsons.exe
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          Copy-Item renderer-source/LICENSE experimental-renderer/
-          Set-Content experimental-renderer/revision.txt $env:EXPERIMENTAL_RENDERER_REVISION -Encoding ascii
-          Compress-Archive -Path experimental-renderer -DestinationPath TheSimpsonsGame-Experimental-Renderer-Windows-x64.zip
-      - name: Package Linux renderer
-        if: runner.os == 'Linux'
-        run: |
-          mkdir experimental-renderer
-          cp renderer-source/simpsons/out/build/linux-amd64-relwithdebinfo/simpsons experimental-renderer/
-          cp -L renderer-source/tools/rexglue-sdk/out/linux-amd64/*.so* experimental-renderer/
-          test -s experimental-renderer/librexruntimerd.so
-          dependencies=$(LD_LIBRARY_PATH="$PWD/experimental-renderer" ldd experimental-renderer/simpsons)
-          echo "$dependencies"
-          if [[ "$dependencies" == *'not found'* ]]; then exit 1; fi
-          cp renderer-source/LICENSE experimental-renderer/
-          printf '%s\n' "$EXPERIMENTAL_RENDERER_REVISION" > experimental-renderer/revision.txt
-          tar czf TheSimpsonsGame-Experimental-Renderer-Linux-x64.tar.gz experimental-renderer
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: TheSimpsonsGame-Experimental-Renderer-*
-          if-no-files-found: error
-
   release:
     name: GitHub release (latest, non-prerelease)
     if: >-
       !cancelled() && inputs.assemble_release &&
       needs.windows.result == 'success' && needs.linux.result == 'success' &&
       needs.android.result == 'success' && needs.macos.result == 'success' &&
-      needs.security.result == 'success' &&
-      (needs.experimental-renderer.result == 'success' ||
-      (inputs.renderer_source_run == '' && needs.experimental-renderer.result == 'skipped'))
-    needs: [windows, linux, android, macos, experimental-renderer, security]
+      needs.security.result == 'success'
+    needs: [windows, linux, android, macos, security]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -941,5 +810,3 @@ jobs:
             linux-x64-noavx2
             android-arm64
             macos-arm64
-            renderer-windows-x64
-            renderer-linux-x64

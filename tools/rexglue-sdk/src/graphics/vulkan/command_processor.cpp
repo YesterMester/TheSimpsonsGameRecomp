@@ -51,6 +51,8 @@
 #include <rex/graphics/registers.h>
 #include <rex/graphics/screen_filter.h>
 #include <rex/graphics/vulkan/command_processor.h>
+#include <rex/graphics/native_guest_renderer.h>
+#include "native_rhi_vulkan.h"
 #include <rex/graphics/vulkan/pipeline_cache.h>
 #include <rex/graphics/vulkan/render_target_cache.h>
 #include <rex/graphics/swap_post.h>
@@ -2338,6 +2340,11 @@ bool VulkanCommandProcessor::SetupContext() {
 
 void VulkanCommandProcessor::ShutdownContext() {
   AwaitAllQueueOperationsCompletion();
+  if (native_rhi_) {
+    NotifyNativeGuestRendererDeviceShutdown(native_rhi_->device());
+    native_rhi_->Shutdown();
+    native_rhi_.reset();
+  }
   for (uint64_t frame = gpu_profiler_reported_frame_ + 1; frame < frame_current_; ++frame) {
     gpu_profiler_.FrameCompleted(frame);
   }
@@ -3013,8 +3020,8 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
   gpu_profiler_.Mark(deferred_command_buffer_, VulkanGpuProfiler::Category::kSwap);
   bool refreshed = presenter->RefreshGuestOutput(
       guest_output_width, guest_output_height, display_width, display_height,
-      [this, guest_output_width, guest_output_height, frontbuffer_format, swap_texture_view,
-       swap_post_effect,
+      [this, guest_output_width, guest_output_height, display_width, display_height,
+       frontbuffer_format, swap_texture_view, swap_post_effect,
        swap_source_needs_rb_swap](ui::Presenter::GuestOutputRefreshContext& context) -> bool {
         // In case the swap command is the only one in the frame.
         if (!BeginSubmission(true)) {
@@ -3023,6 +3030,44 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
 
         auto& vulkan_context =
             static_cast<ui::vulkan::VulkanPresenter::VulkanGuestOutputRefreshContext&>(context);
+        // The experimental scene renderer draws this frame instead, if it can.
+        if (IsNativeRenderActive()) {
+          if (!native_rhi_) {
+            native_rhi_ = std::make_unique<VulkanNativeRhi>(*this);
+            if (!native_rhi_->Initialize()) {
+              native_rhi_.reset();
+              ReportNativeRenderError("its Vulkan setup failed");
+            }
+          }
+          if (native_rhi_) {
+            EndRenderPass();
+            SubmitBarriers(true);
+            nrhi::Texture* guest_output_tex = nullptr;
+            nrhi::Cmd* cmd = native_rhi_->BeginFrame(
+                vulkan_context.image(), vulkan_context.image_view(), vulkan_context.image_version(),
+                guest_output_width, guest_output_height, guest_output_tex);
+            NativeGuestFrameInfo frame_info{};
+            frame_info.frame_index = frame_current_;
+            frame_info.output_width = guest_output_width;
+            frame_info.output_height = guest_output_height;
+            frame_info.display_width = display_width;
+            frame_info.display_height = display_height;
+            frame_info.aspect_ratio = float(guest_output_width) / float(guest_output_height);
+            frame_info.device = native_rhi_->device();
+            frame_info.cmd = cmd;
+            frame_info.guest_output = guest_output_tex;
+            frame_info.guest_output_is_new = !vulkan_context.image_ever_written_previously();
+            frame_info.gamma_ramp = EvaluateGammaRamp(frontbuffer_format);
+            const bool rendered = TryRenderNativeGuestOutput(frame_info);
+            native_rhi_->EndFrame();
+            if (rendered) {
+              context.SetIs8bpc(false);
+              // As below: everything is submitted before the presenter gets the image.
+              EndSubmission(true);
+              return true;
+            }
+          }
+        }
         uint64_t guest_output_image_version = vulkan_context.image_version();
 
         const ui::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
@@ -3047,9 +3092,7 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr, uint32_t frontb
         // TODO(Triang3l): Choose between the table and PWL based on
         // DC_LUTA_CONTROL, support both for all formats (and also different
         // increments for PWL).
-        bool use_pwl_gamma_ramp =
-            frontbuffer_format == xenos::TextureFormat::k_2_10_10_10 ||
-            frontbuffer_format == xenos::TextureFormat::k_2_10_10_10_AS_16_16_16_16;
+        bool use_pwl_gamma_ramp = UsesPwlGammaRamp(frontbuffer_format);
         bool swap_source_requires_compute_rb_swap =
             !vulkan_device->properties().imageViewFormatSwizzle && swap_source_needs_rb_swap;
         auto select_swap_apply_gamma_compute_pipeline = [&](bool use_pwl,

@@ -47,6 +47,8 @@
 
 namespace rex::graphics::d3d12 {
 
+class D3D12NativeRhi;
+
 class D3D12CommandProcessor : public CommandProcessor {
  public:
   bool DownloadNativeIndexRange(uint32_t start, std::span<uint8_t> bytes);
@@ -214,6 +216,7 @@ class D3D12CommandProcessor : public CommandProcessor {
   void SetScissorRect(const D3D12_RECT& scissor_rect);
   void SetStencilReference(uint32_t stencil_ref);
   void SetPrimitiveTopology(D3D12_PRIMITIVE_TOPOLOGY primitive_topology);
+  void RestoreDescriptorHeapsAfterExternalUse();
 
   // Returns the text to display in the GPU backend name in the window title.
   std::string GetWindowTitleText() const;
@@ -869,6 +872,9 @@ class D3D12CommandProcessor : public CommandProcessor {
       edram_bindless_views_ = {};
   uint32_t deferred_memory_views_written_ = 0;
   D3D12SharedMemory::NativeResolveHandle native_memexport_buffer_;
+
+  // For the experimental scene renderer (native_guest_renderer.h).
+  std::unique_ptr<D3D12NativeRhi> native_rhi_;
 };
 
 }  // namespace rex::graphics::d3d12

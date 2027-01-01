@@ -872,10 +872,10 @@ struct AdvancedSettingsView: View {
                             .frame(width: 210)
                             .onChange(of: model.menuFrameRate) { model.saveConfig() }
                         }
-                        SettingRow("Aspect Ratio", subtitle: "Auto fits your monitor edge-to-edge") {
+                        SettingRow("Aspect Ratio", subtitle: "Auto keeps the shape the game drew") {
                             Picker("", selection: $model.aspectRatio) {
-                                Text("Auto (Fit Monitor)").tag("auto")
-                                Text("Fit to Screen (Stretch)").tag("fill")
+                                Text("Auto").tag("auto")
+                                Text("Stretch to Screen").tag("fill")
                                 Text("16:9 (Widescreen)").tag("16:9")
                                 Text("16:10 (MacBook)").tag("16:10")
                                 Text("21:9 (Ultrawide)").tag("21:9")
